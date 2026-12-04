@@ -8,7 +8,18 @@
   </div>
 
   <div class="column bank-column">
-    <app-bank-branch />
+    <openui-renderer
+      [library]="library"
+      [response]="bankLayout"
+      (error)="openUiErrors.set($event)"
+    />
+    @if (openUiErrors().length) {
+      <ul class="openui-errors" role="alert">
+        @for (error of openUiErrors(); track $index) {
+          <li>{{ error.message }}</li>
+        }
+      </ul>
+    }
   </div>
 
   <div class="right-section">

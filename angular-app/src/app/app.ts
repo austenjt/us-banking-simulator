@@ -1,7 +1,8 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ChangeDetectionStrategy, signal } from '@angular/core';
+import { OpenUiRendererComponent, type OpenUIError } from '@openuidev/angular-lang';
+import { bankLayout, library } from './openui/library';
 import { Header } from './components/header/header';
 import { Customer } from './components/customer/customer';
-import { BankBranch } from './components/bank-branch/bank-branch';
 import { PrimaryDealer } from './components/primary-dealer/primary-dealer';
 import { FederalReserve } from './components/federal-reserve/federal-reserve';
 import { Treasury } from './components/treasury/treasury';
@@ -13,7 +14,7 @@ import { MoneySupply } from './components/money-supply/money-supply';
   imports: [
     Header,
     Customer,
-    BankBranch,
+    OpenUiRendererComponent,
     PrimaryDealer,
     FederalReserve,
     Treasury,
@@ -24,4 +25,8 @@ import { MoneySupply } from './components/money-supply/money-supply';
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './app.css',
 })
-export class App {}
+export class App {
+  protected readonly library = library;
+  protected readonly bankLayout = bankLayout;
+  protected readonly openUiErrors = signal<OpenUIError[]>([]);
+}

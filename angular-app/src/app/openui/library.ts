@@ -24,7 +24,12 @@ const customerPanel = defineComponent({
   component: CustomerPanel,
 });
 const businessPanel = panel('BusinessPanel', 'The business that employs customers.', BusinessPanel);
-const bankPanel = panel('BankPanel', 'Balance sheet and actions of the bank.', BankPanel);
+const bankPanel = defineComponent({
+  name: 'BankPanel',
+  description: 'Balance sheet and actions of one bank.',
+  props: z.object({ bankId: z.enum(['A', 'B']) }),
+  component: BankPanel,
+});
 const dealerPanel = panel('DealerPanel', 'Holdings and trades of the primary dealer.', DealerPanel);
 const fedPanel = panel('FedPanel', 'Balance sheet and policy rate of the Fed.', FedPanel);
 const treasuryPanel = panel('TreasuryPanel', 'The US Treasury and its operations.', TreasuryPanel);

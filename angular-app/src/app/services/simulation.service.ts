@@ -1,11 +1,14 @@
 import { Injectable, computed, signal } from '@angular/core';
 import {
+  Account,
+  BankId,
   BankState,
   BusinessState,
   CustomerState,
   Economy,
   EconomyEvent,
   FedState,
+  Funding,
   LogEntry,
   MonthFlows,
   PolicySettings,
@@ -16,21 +19,35 @@ import {
   TreasuryState,
 } from '../models/simulation.models';
 import {
+  BANK_IDS,
   DISCOUNT_SPREAD,
   INSURANCE_LIMIT,
-  MONTHS_TO_FORECLOSURE,
+  INTERBANK_SPREAD,
   MORTGAGE_RATE,
   TBILL_VALUE,
   addFlows,
   bankAssetsOf,
   bankEquityOf,
+  bankOf,
+  borrowAtWindow,
+  collectLoanPayment,
+  coverReserveShortfalls,
   coverTreasuryShortfall,
+  credit,
   emptyFlows,
   foreclose,
-  isFailing,
+  fromTreasury,
+  lendOvernight,
   leverageRatioOf,
   loanPaymentDue,
-  resolveFailure,
+  moveReserves,
+  otherBank,
+  pay,
+  repayOvernight,
+  repayWindow,
+  resolveFailures,
+  saleableLoans,
+  sellLoans,
   snapshotOf,
   stepMonth,
 } from '../simulation/engine';
@@ -40,13 +57,17 @@ const DEFAULT_MIN_CAPITAL_RATIO = 8;
 const TAX_PAYMENT = 1000;
 const GOVERNMENT_PAYMENT = 1000;
 const PREPAYMENT = 1000;
+/** Reserves borrowed or repaid with one click, at the window or overnight. */
+const RESERVE_LOAN = 1000;
+/** Loans one bank sells the other with one click. */
+export const LOAN_SALE = 5000;
 /** Fifty years: far enough to see every trend, short enough to stay readable. */
 export const MAX_MONTHS = 600;
 /** Time between months while the simulation is playing. */
 export const PLAY_INTERVAL_MS = 400;
 
 // ── Opening balance sheets ───────────────────────────────────────────────────
-// Every opening dollar traces back to a debt. The bank's $120,000 of assets are
+// Every opening dollar traces back to a debt. The banks' $120,000 of assets are
 // customer mortgages ($80,000), T-Bills ($10,000) and reserves ($30,000) that the
 // Fed created by holding $30,000 of T-Bills. National debt: $40,000.
 
@@ -57,25 +78,46 @@ const openingFed = (): FedState => ({
   iorb: 3.9,
 });
 
-// depositLiabilities = customers (10000 + 8000) + business (50000) + dealer (40000).
-// Equity = 120000 - 108000 = $12,000, a 10% leverage ratio, close to a real bank.
-const openingBank = (): BankState => ({
-  reserveBalance: 30000,
-  loanAssets: 80000,
-  tBills: 10,
+const openingBank = (
+  id: BankId,
+  reserveBalance: number,
+  loanAssets: number,
+  depositLiabilities: number,
+): BankState => ({
+  id,
+  reserveBalance,
+  loanAssets,
+  tBills: 5,
+  interbankLoans: 0,
   foreclosedProperty: 0,
-  depositLiabilities: 108000,
+  depositLiabilities,
   discountWindowDebt: 0,
-  paidInCapital: 12000,
+  interbankDebt: 0,
+  paidInCapital: reserveBalance + loanAssets + 5 * TBILL_VALUE - depositLiabilities,
   undistributedIncome: 0,
   failures: 0,
 });
 
-const openingCustomer = (id: number, deposits: number, loan: number): CustomerState => ({
+// Bank A holds Customer 1 ($10,000) and the business ($50,000): equity $7,000, a 10.4%
+// leverage ratio. Bank B holds Customer 2 ($8,000) and the dealer ($40,000): equity
+// $5,000, 9.4%. Real banks run close to these.
+const openingBanks = (): BankState[] => [
+  openingBank('A', 12000, 50000, 60000),
+  openingBank('B', 18000, 30000, 48000),
+];
+
+const openingCustomer = (
+  id: number,
+  bank: BankId,
+  deposits: number,
+  loan: number,
+): CustomerState => ({
   id,
+  bank,
   deposits,
   cash: 0,
   loanLiabilities: loan,
+  loanSold: 0,
   properties: 1,
   tBills: 0,
   monthsBehind: 0,
@@ -83,11 +125,11 @@ const openingCustomer = (id: number, deposits: number, loan: number): CustomerSt
 });
 
 const openingCustomers = (): CustomerState[] => [
-  openingCustomer(1, 10000, 50000),
-  openingCustomer(2, 8000, 30000),
+  openingCustomer(1, 'A', 10000, 50000),
+  openingCustomer(2, 'B', 8000, 30000),
 ];
 
-const openingBusiness = (): BusinessState => ({ deposits: 50000 });
+const openingBusiness = (): BusinessState => ({ bank: 'A', deposits: 50000 });
 
 const openingTreasury = (): TreasuryState => ({
   tBillsOutstanding: 40,
@@ -96,10 +138,18 @@ const openingTreasury = (): TreasuryState => ({
 });
 
 // Primary dealers are not banks: their money is a deposit at a bank.
-const openingPrimaryDealer = (): PrimaryDealerState => ({ tBills: 0, deposits: 40000 });
+const openingPrimaryDealer = (): PrimaryDealerState => ({ bank: 'B', tBills: 0, deposits: 40000 });
+
+export const bankName = (id: BankId): string => `Bank ${id}`;
 
 const partyName = (party: TaxParty): string =>
   party === 'business' ? 'Business' : `Customer ${party}`;
+
+const accountOf = (economy: Economy, party: TaxParty): Account =>
+  party === 'business' ? economy.business : economy.customers.find((c) => c.id === party)!;
+
+const customerOf = (economy: Economy, id: number): CustomerState =>
+  economy.customers.find((c) => c.id === id)!;
 
 /** The simulated date of a month: month 0 is January of year 1. */
 export const simDate = (month: number): string =>
@@ -109,12 +159,18 @@ const dollars = (amount: number): string => `$${amount.toLocaleString('en-US')}`
 
 const signed = (amount: number): string => `${amount < 0 ? '−' : '+'}${dollars(Math.abs(amount))}`;
 
+/** What a payment from one bank's depositor to another's does to reserves, in words. */
+const reserveNote = (from: BankId, to: BankId): string =>
+  from === to
+    ? `Both bank at ${bankName(from)}, so no reserves moved.`
+    : `Reserves moved from ${bankName(from)} to ${bankName(to)}.`;
+
 @Injectable({ providedIn: 'root' })
 export class SimulationService {
   // ── State signals ──────────────────────────────────────────────────────────
 
   readonly fed = signal<FedState>(openingFed());
-  readonly bank = signal<BankState>(openingBank());
+  readonly banks = signal<BankState[]>(openingBanks());
   readonly customers = signal<CustomerState[]>(openingCustomers());
   readonly business = signal<BusinessState>(openingBusiness());
   readonly treasury = signal<TreasuryState>(openingTreasury());
@@ -144,18 +200,33 @@ export class SimulationService {
 
   // ── Derived / computed ─────────────────────────────────────────────────────
 
+  bank(id: BankId): BankState {
+    return this.banks().find((b) => b.id === id)!;
+  }
+
+  bankEquity(id: BankId): number {
+    return bankEquityOf(this.bank(id));
+  }
+
+  bankTotalAssets(id: BankId): number {
+    return bankAssetsOf(this.bank(id));
+  }
+
+  /** A bank's leverage ratio: equity as a share of total assets, in percent. */
+  bankCapitalRatio(id: BankId): number {
+    return leverageRatioOf(this.bank(id));
+  }
+
+  /** The rate one bank charges the other overnight. */
+  readonly overnightRate = computed(() => this.fed().iorb + INTERBANK_SPREAD);
+
   /** Total reserve balances the Fed owes to the banking system (its liability). */
-  readonly fedReserveBalances = computed(() => this.bank().reserveBalance);
-
-  readonly bankEquity = computed(() => bankEquityOf(this.bank()));
-
-  readonly bankTotalAssets = computed(() => bankAssetsOf(this.bank()));
-
-  /** The bank's leverage ratio: equity as a share of total assets, in percent. */
-  readonly bankCapitalRatio = computed(() => leverageRatioOf(this.bank()));
+  readonly fedReserveBalances = computed(() =>
+    this.banks().reduce((sum, b) => sum + b.reserveBalance, 0),
+  );
 
   readonly currencyInCirculation = computed(() =>
-    this.customers().reduce((sum, c) => sum + c.cash, 0)
+    this.customers().reduce((sum, c) => sum + c.cash, 0),
   );
 
   readonly fedTotalAssets = computed(() => {
@@ -165,30 +236,26 @@ export class SimulationService {
 
   /** Reserves, currency (Federal Reserve notes) and the Treasury's account. */
   readonly fedTotalLiabilities = computed(
-    () => this.fedReserveBalances() + this.currencyInCirculation() + this.treasury().tga
+    () => this.fedReserveBalances() + this.currencyInCirculation() + this.treasury().tga,
   );
 
-  /** M1: demand deposits of everyone but the bank, plus currency in circulation. */
+  /** M1: demand deposits of everyone but the banks, plus currency in circulation. */
   readonly m1 = computed(
     () =>
       this.customers().reduce((sum, c) => sum + c.deposits + c.cash, 0) +
       this.business().deposits +
-      this.primaryDealer().deposits
+      this.primaryDealer().deposits,
   );
 
   /** Monetary base (M0): system reserves + currency in circulation. */
-  readonly monetaryBase = computed(() =>
-    this.fedReserveBalances() + this.currencyInCirculation()
-  );
+  readonly monetaryBase = computed(() => this.fedReserveBalances() + this.currencyInCirculation());
 
   /** Total face value of T-Bills sold and not yet redeemed. */
-  readonly nationalDebt = computed(() =>
-    this.treasury().tBillsOutstanding * TBILL_VALUE
-  );
+  readonly nationalDebt = computed(() => this.treasury().tBillsOutstanding * TBILL_VALUE);
 
   /** Total customer loan liabilities. */
   readonly totalPrivateDebt = computed(() =>
-    this.customers().reduce((sum, c) => sum + c.loanLiabilities, 0)
+    this.customers().reduce((sum, c) => sum + c.loanLiabilities, 0),
   );
 
   /** One point for each month that has passed, ending with the balances as they are now. */
@@ -206,7 +273,7 @@ export class SimulationService {
   readonly repaymentGap = computed(() => {
     const debt = this.totalPrivateDebt() + this.nationalDebt();
     const interest = Math.round(
-      (this.totalPrivateDebt() * MORTGAGE_RATE + this.nationalDebt() * this.fed().iorb) / 100
+      (this.totalPrivateDebt() * MORTGAGE_RATE + this.nationalDebt() * this.fed().iorb) / 100,
     );
     const money = this.m1();
     return { debt, interest, needed: debt + interest, money, shortfall: debt + interest - money };
@@ -220,13 +287,13 @@ export class SimulationService {
 
   /** The policy rate can change at any point in the simulation. */
   setIorb(rate: number): void {
-    this.fed.update(f => ({ ...f, iorb: rate }));
+    this.fed.update((f) => ({ ...f, iorb: rate }));
   }
 
   /** Returns every balance sheet and setting to its opening value and clears the ledger. */
   reset(): void {
     this.fed.set(openingFed());
-    this.bank.set(openingBank());
+    this.banks.set(openingBanks());
     this.customers.set(openingCustomers());
     this.business.set(openingBusiness());
     this.treasury.set(openingTreasury());
@@ -245,7 +312,7 @@ export class SimulationService {
   // ── Time passing ───────────────────────────────────────────────────────────
 
   updateSettings(change: Partial<PolicySettings>): void {
-    this.settings.update(s => ({ ...s, ...change }));
+    this.settings.update((s) => ({ ...s, ...change }));
   }
 
   /** Back to month 0 with the opening balances, keeping the behaviour chosen for the run. */
@@ -262,7 +329,7 @@ export class SimulationService {
   }
 
   startExperiment(id: string): void {
-    const experiment = EXPERIMENTS.find(e => e.id === id);
+    const experiment = EXPERIMENTS.find((e) => e.id === id);
     if (!experiment) return;
     this.reset();
     this.settings.set({ ...experiment.settings });
@@ -312,7 +379,7 @@ export class SimulationService {
   private economy(): Economy {
     return {
       fed: this.fed(),
-      bank: this.bank(),
+      banks: this.banks(),
       customers: this.customers(),
       business: this.business(),
       treasury: this.treasury(),
@@ -320,13 +387,37 @@ export class SimulationService {
     };
   }
 
+  /** A copy of every balance sheet that can be changed freely and then kept or thrown away. */
+  private draft(): Economy {
+    return structuredClone(this.economy());
+  }
+
   private setEconomy(economy: Economy): void {
     this.fed.set(economy.fed);
-    this.bank.set(economy.bank);
+    this.banks.set(economy.banks);
     this.customers.set(economy.customers);
     this.business.set(economy.business);
     this.treasury.set(economy.treasury);
     this.primaryDealer.set(economy.dealer);
+  }
+
+  /**
+   * Keeps a changed copy of the balance sheets. A bank that a payment left short of reserves
+   * borrows them first. Returns a sentence about that for the ledger, or nothing.
+   */
+  private settle(economy: Economy): string {
+    const funding = coverReserveShortfalls(economy, this.minCapitalRatio());
+    this.setEconomy(economy);
+    return funding.map((f) => this.fundingNote(f)).join('');
+  }
+
+  private fundingNote({ bank, interbank, discount }: Funding): string {
+    const sources = [];
+    if (interbank > 0) {
+      sources.push(`${dollars(interbank)} overnight from ${bankName(otherBank(bank))}`);
+    }
+    if (discount > 0) sources.push(`${dollars(discount)} at the Fed's discount window`);
+    return ` ${bankName(bank)} was short of reserves and borrowed ${sources.join(' and ')}.`;
   }
 
   private currentSnapshot(): Snapshot {
@@ -344,13 +435,13 @@ export class SimulationService {
       const { economy, flows, events } = stepMonth(
         this.economy(),
         this.settings(),
-        this.minCapitalRatio()
+        this.minCapitalRatio(),
       );
       this.setEconomy(economy);
-      this.pastSnapshots.update(all => [...all, before]);
-      this.pastFlows.update(all => [...all, flows]);
-      this.month.update(m => m + 1);
-      events.forEach(event => this.logEvent(event));
+      this.pastSnapshots.update((all) => [...all, before]);
+      this.pastFlows.update((all) => [...all, flows]);
+      this.month.update((m) => m + 1);
+      events.forEach((event) => this.logEvent(event));
       total = addFlows(total, flows);
     }
     return { months: count, flows: total };
@@ -361,27 +452,37 @@ export class SimulationService {
     const debt = now.privateDebt + now.governmentDebt;
     const parts = [
       `${months === 1 ? '1 month' : `${months} months`} passed. ` +
-      `Money ${dollars(now.money)} (${signed(now.money - from.money)}); ` +
-      `total debt ${dollars(debt)} (${signed(debt - from.privateDebt - from.governmentDebt)}).`,
+        `Money ${dollars(now.money)} (${signed(now.money - from.money)}); ` +
+        `total debt ${dollars(debt)} (${signed(debt - from.privateDebt - from.governmentDebt)}).`,
     ];
     if (flows.missedPayments > 0) {
       parts.push(`Customers missed ${dollars(flows.missedPayments)} of loan payments.`);
     }
     if (flows.refusedLoans > 0) {
-      parts.push(`The bank refused ${dollars(flows.refusedLoans)} of new loans.`);
+      parts.push(`The banks refused ${dollars(flows.refusedLoans)} of new loans.`);
     }
     if (flows.billsIssued > 0) {
       parts.push(
         `T-Bills issued: ${flows.billsIssued}` +
-        (flows.billsIssuedToFed > 0 ? `, ${flows.billsIssuedToFed} of them ending up at the Fed.` : '.')
+          (flows.billsIssuedToFed > 0
+            ? `, ${flows.billsIssuedToFed} of them ending up at the Fed.`
+            : '.'),
       );
     }
     if (flows.billsRetired > 0) parts.push(`T-Bills retired: ${flows.billsRetired}.`);
-    if (flows.discountBorrowed > 0) {
-      parts.push(
-        `The bank borrowed ${dollars(flows.discountBorrowed)} at the discount window ` +
-        `(${(this.fed().iorb + DISCOUNT_SPREAD).toFixed(2)}%) to cover its reserves.`
-      );
+    for (const bank of this.banks()) {
+      if (bank.interbankDebt > 0) {
+        parts.push(
+          `${bankName(bank.id)} owes ${bankName(otherBank(bank.id))} ` +
+            `${dollars(bank.interbankDebt)} overnight (${this.overnightRate().toFixed(2)}%).`,
+        );
+      }
+      if (bank.discountWindowDebt > 0) {
+        parts.push(
+          `${bankName(bank.id)} owes the discount window ${dollars(bank.discountWindowDebt)} ` +
+            `(${(this.fed().iorb + DISCOUNT_SPREAD).toFixed(2)}%).`,
+        );
+      }
     }
     this.logTransaction(parts.join(' '));
   }
@@ -391,43 +492,13 @@ export class SimulationService {
   }
 
   private logTransaction(message: string): void {
-    this.log.update(entries => [
-      ...entries,
-      { time: simDate(this.month()), message },
-    ]);
+    this.log.update((entries) => [...entries, { time: simDate(this.month()), message }]);
   }
 
-  private updateCustomer(id: number, updater: (c: CustomerState) => CustomerState): void {
-    this.customers.update(cs => cs.map(c => (c.id === id ? updater(c) : c)));
-  }
-
-  private depositsOf(party: TaxParty): number {
-    return party === 'business'
-      ? this.business().deposits
-      : this.customers().find(c => c.id === party)!.deposits;
-  }
-
-  private changeDepositOf(party: TaxParty, amount: number): void {
-    if (party === 'business') {
-      this.business.update(b => ({ ...b, deposits: b.deposits + amount }));
-    } else {
-      this.updateCustomer(party, c => ({ ...c, deposits: c.deposits + amount }));
-    }
-  }
-
-  /** Leverage ratio the bank would have after adding this much to its assets and deposits. */
-  private leverageRatioAfterExpanding(amount: number): number {
-    const assets = this.bankTotalAssets() + amount;
-    return assets > 0 ? (this.bankEquity() / assets) * 100 : 100;
-  }
-
-  /** A deposit is created or destroyed, with reserves moving in or out along with it. */
-  private moveDepositsAndReserves(amount: number): void {
-    this.bank.update(b => ({
-      ...b,
-      depositLiabilities: b.depositLiabilities + amount,
-      reserveBalance: b.reserveBalance + amount,
-    }));
+  /** Leverage ratio a bank would have after adding this much to its assets and deposits. */
+  private leverageRatioAfterExpanding(id: BankId, amount: number): number {
+    const assets = this.bankTotalAssets(id) + amount;
+    return assets > 0 ? (this.bankEquity(id) / assets) * 100 : 100;
   }
 
   // ── Customer operations ────────────────────────────────────────────────────
@@ -443,85 +514,86 @@ export class SimulationService {
     if (this.business().deposits < paycheck) {
       this.logTransaction(
         `Customer ${customerId} paycheck of $${paycheck} failed — the business has insufficient ` +
-        `deposits. It earns them back when customers shop there.`
+          `deposits. It earns them back when customers shop there.`,
       );
       return;
     }
-    this.business.update(b => ({ ...b, deposits: b.deposits - paycheck }));
-    this.updateCustomer(customerId, c => ({ ...c, deposits: c.deposits + paycheck }));
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
+    pay(economy, economy.business, customer, paycheck);
+    const note = reserveNote(economy.business.bank, customer.bank);
     this.logTransaction(
       `Business paid Customer ${customerId} a $${paycheck} paycheck. ` +
-      `A deposit moved between accounts; no new money.`
+        `A deposit moved between accounts; no new money. ${note}${this.settle(economy)}`,
     );
   }
 
   shopAtBusiness(customerId: number): void {
     this.lockConstraint();
     const amount = Math.floor(Math.random() * 1000) + 500;
-    const customer = this.customers().find(c => c.id === customerId)!;
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
     if (customer.deposits < amount) {
       this.logTransaction(
-        `Customer ${customerId} purchase of $${amount} failed — insufficient deposits.`
+        `Customer ${customerId} purchase of $${amount} failed — insufficient deposits.`,
       );
       return;
     }
-    this.updateCustomer(customerId, c => ({ ...c, deposits: c.deposits - amount }));
-    this.business.update(b => ({ ...b, deposits: b.deposits + amount }));
+    pay(economy, customer, economy.business, amount);
+    const note = reserveNote(customer.bank, economy.business.bank);
     this.logTransaction(
       `Customer ${customerId} spent $${amount} at the business. ` +
-      `A deposit moved between accounts; no new money.`
+        `A deposit moved between accounts; no new money. ${note}${this.settle(economy)}`,
     );
   }
 
   withdrawCash(customerId: number): void {
     this.lockConstraint();
     const amount = Math.floor(Math.random() * 500) + 100;
-    const customer = this.customers().find(c => c.id === customerId)!;
-    if (customer.deposits >= amount && this.bank().reserveBalance >= amount) {
-      this.updateCustomer(customerId, c => ({
-        ...c,
-        deposits: c.deposits - amount,
-        cash: c.cash + amount,
-      }));
-      // Reserves leave the banking system and become currency in circulation.
-      this.moveDepositsAndReserves(-amount);
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
+    if (customer.deposits < amount) {
       this.logTransaction(
-        `Customer ${customerId} withdrew $${amount} cash. Reserves converted to currency in circulation.`
+        `Customer ${customerId} withdrawal of $${amount} failed — insufficient funds.`,
       );
-    } else {
-      this.logTransaction(
-        `Customer ${customerId} withdrawal of $${amount} failed — insufficient funds.`
-      );
+      return;
     }
+    // Reserves leave the banking system and become currency in circulation.
+    credit(economy, customer, -amount);
+    bankOf(economy, customer.bank).reserveBalance -= amount;
+    customer.cash += amount;
+    this.logTransaction(
+      `Customer ${customerId} withdrew $${amount} cash. ${bankName(customer.bank)}'s reserves ` +
+        `became currency in circulation.${this.settle(economy)}`,
+    );
   }
 
   depositCash(customerId: number): void {
     this.lockConstraint();
     const amount = Math.floor(Math.random() * 500) + 100;
-    const customer = this.customers().find(c => c.id === customerId)!;
-    if (customer.cash >= amount) {
-      this.updateCustomer(customerId, c => ({
-        ...c,
-        cash: c.cash - amount,
-        deposits: c.deposits + amount,
-      }));
-      // Currency re-enters banking system; reserves increase.
-      this.moveDepositsAndReserves(amount);
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
+    if (customer.cash < amount) {
       this.logTransaction(
-        `Customer ${customerId} deposited $${amount} cash. Currency converted back to reserves.`
+        `Customer ${customerId} cash deposit of $${amount} failed — insufficient cash.`,
       );
-    } else {
-      this.logTransaction(
-        `Customer ${customerId} cash deposit of $${amount} failed — insufficient cash.`
-      );
+      return;
     }
+    // Currency re-enters banking system; reserves increase.
+    customer.cash -= amount;
+    credit(economy, customer, amount);
+    bankOf(economy, customer.bank).reserveBalance += amount;
+    this.logTransaction(
+      `Customer ${customerId} deposited $${amount} cash. Currency converted back to reserves of ` +
+        `${bankName(customer.bank)}.${this.settle(economy)}`,
+    );
   }
 
   /**
    * KEY FIX: Loans create deposits (endogenous money creation).
    * The bank does NOT lend out existing reserves. It simultaneously creates
    * a loan asset and a new deposit liability. Reserves are untouched at
-   * origination; they only move later when the borrower spends.
+   * origination; they only move later when the borrower spends at another bank.
    * Constraint: leverage ratio (equity / total assets), NOT reserves.
    */
   requestPropertyLoan(customerId: number): void {
@@ -531,47 +603,35 @@ export class SimulationService {
       this.logTransaction(`Customer ${customerId} mortgage refused — ${refusal}.`);
       return;
     }
-    const loanAmount = Math.floor(Math.random() * 20000) + 5000;
-    const projectedRatio = this.leverageRatioAfterExpanding(loanAmount);
+    const loanAmount = Math.floor(Math.random() * 8000) + 2000;
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
+    const lender = bankName(customer.bank);
+    const projectedRatio = this.leverageRatioAfterExpanding(customer.bank, loanAmount);
     const minCap = this.minCapitalRatio();
 
-    if (projectedRatio >= minCap) {
-      let propNum = 0;
-      this.customers.update(cs =>
-        cs.map(c => {
-          if (c.id === customerId) {
-            propNum = c.properties + 1;
-            return {
-              ...c,
-              properties: propNum,
-              loanLiabilities: c.loanLiabilities + loanAmount,
-              deposits: c.deposits + loanAmount, // ← new money: the loan IS the deposit
-            };
-          }
-          return c;
-        })
-      );
-      // Bank creates both sides simultaneously. Reserves do NOT change.
-      this.bank.update(b => ({
-        ...b,
-        loanAssets: b.loanAssets + loanAmount,           // new asset
-        depositLiabilities: b.depositLiabilities + loanAmount, // new liability = new money
-      }));
+    if (projectedRatio < minCap) {
       this.logTransaction(
-        `Customer ${customerId} mortgage loan $${loanAmount} for property #${propNum}. ` +
-        `Bank created $${loanAmount} NEW money (deposit). Reserves unchanged. ` +
-        `Leverage ratio: ${projectedRatio.toFixed(1)}%.`
+        `Customer ${customerId} loan of $${loanAmount} denied by ${lender} — leverage ratio too ` +
+          `low (projected ${projectedRatio.toFixed(1)}% < min ${minCap}%). It needs more equity.`,
       );
-    } else {
-      this.logTransaction(
-        `Customer ${customerId} loan of $${loanAmount} denied — leverage ratio too low ` +
-        `(projected ${projectedRatio.toFixed(1)}% < min ${minCap}%). Bank needs more equity.`
-      );
+      return;
     }
+    // The bank creates both sides at once. Reserves do NOT change.
+    customer.properties += 1;
+    customer.loanLiabilities += loanAmount;
+    bankOf(economy, customer.bank).loanAssets += loanAmount;
+    credit(economy, customer, loanAmount); // ← new money: the loan IS the deposit
+    this.setEconomy(economy);
+    this.logTransaction(
+      `Customer ${customerId} mortgage loan $${loanAmount} for property #${customer.properties}. ` +
+        `${lender} created $${loanAmount} NEW money (deposit). Reserves unchanged. ` +
+        `Leverage ratio: ${projectedRatio.toFixed(1)}%.`,
+    );
   }
 
   private whyNotCreditworthy(customerId: number): string | null {
-    const customer = this.customers().find(c => c.id === customerId)!;
+    const customer = this.customers().find((c) => c.id === customerId)!;
     if (customer.barredMonths > 0) {
       return `a foreclosure bars a new one for ${customer.barredMonths} more months`;
     }
@@ -580,63 +640,82 @@ export class SimulationService {
     return null;
   }
 
-  /** The borrower stops paying for good and the bank forecloses at once. */
+  /** The borrower stops paying for good and the lenders foreclose at once. */
   defaultOnLoan(customerId: number): void {
     this.lockConstraint();
-    if (this.customers().find(c => c.id === customerId)!.loanLiabilities === 0) {
+    const economy = this.draft();
+    if (customerOf(economy, customerId).loanLiabilities === 0) {
       this.logTransaction(`Customer ${customerId} has no loan to default on.`);
       return;
     }
-    const economy = structuredClone(this.economy());
     const { homeValue, depositInsurance, fedBuysNewDebt } = this.settings();
     const events: EconomyEvent[] = [foreclose(economy, customerId, homeValue)];
-    let billsIssued = 0;
-    if (isFailing(economy.bank)) {
-      events.push(resolveFailure(economy, depositInsurance, this.minCapitalRatio()));
-      billsIssued = coverTreasuryShortfall(economy, fedBuysNewDebt).billsIssued;
-    }
-    this.setEconomy(economy);
-    events.forEach(event => this.logEvent(event));
+    events.push(...resolveFailures(economy, depositInsurance, this.minCapitalRatio()));
+    const { billsIssued } = coverTreasuryShortfall(economy, fedBuysNewDebt);
+    const funding = this.settle(economy);
+    events.forEach((event) => this.logEvent(event));
     if (billsIssued > 0) {
-      this.logTransaction(`The Treasury sold ${billsIssued} new T-Bills to pay for it.`);
+      this.logTransaction(`The Treasury sold ${billsIssued} new T-Bills to pay for it.${funding}`);
+    } else if (funding) {
+      this.logTransaction(funding.trim());
     }
   }
 
   private logEvent(event: EconomyEvent): void {
     if (event.type === 'default') {
+      const lender = this.customers().find((c) => c.id === event.customerId)!.bank;
+      const hit = BANK_IDS.filter((id) => event.losses[id] > 0);
+      const loss =
+        hit.length > 1
+          ? `${dollars(event.loss)} came out of the banks' equity ` +
+            `(${hit.map((id) => `${bankName(id)} ${dollars(event.losses[id])}`).join(', ')})`
+          : `${dollars(event.loss)} came out of ${bankName(hit[0] ?? lender)}'s equity`;
       this.logTransaction(
-        `Customer ${event.customerId} defaulted. The bank cancelled the ${dollars(event.loan)} ` +
-        `loan and took the home, worth ${dollars(event.homeValue)}: ${dollars(event.loss)} came out ` +
-        `of its equity. No deposit changed, so debt fell and money did not.`
+        `Customer ${event.customerId} defaulted. ${bankName(lender)} cancelled the ` +
+          `${dollars(event.loan)} loan and took the home, worth ${dollars(event.homeValue)}: ` +
+          `${loss}. No deposit changed, so debt fell and money did not.`,
       );
-    } else if (event.insured) {
-      this.logTransaction(
-        `The bank failed: its losses used up its capital. Deposit insurance paid ` +
-        `${dollars(event.insurancePaid)}, from the government, to cover the hole and reopen the ` +
-        `bank with ${dollars(event.equity)} of capital. ` +
-        (event.depositorLosses > 0
-          ? `Deposits above ${dollars(INSURANCE_LIMIT)} lost ${dollars(event.depositorLosses)}.`
-          : `No depositor lost a dollar.`)
-      );
-    } else {
-      this.logTransaction(
-        `The bank failed. With no deposit insurance, depositors lost ` +
-        `${dollars(event.depositorLosses)} to cover the hole and reopen the bank with ` +
-        `${dollars(event.equity)} of capital. That money is gone.`
+      return;
+    }
+    const name = bankName(event.bank);
+    const parts = [`${name} failed: its losses used up its capital.`];
+    if (event.interbankLosses > 0) {
+      parts.push(
+        `${bankName(otherBank(event.bank))} lost ${dollars(event.interbankLosses)} it had lent ` +
+          `overnight, which ranks behind deposits.`,
       );
     }
+    const capital = `reopen ${name} with ${dollars(event.equity)} of capital`;
+    if (event.insured) {
+      parts.push(
+        `Deposit insurance paid ${dollars(event.insurancePaid)}, from the government, to cover ` +
+          `the hole and ${capital}.`,
+        event.depositorLosses > 0
+          ? `Deposits above ${dollars(INSURANCE_LIMIT)} lost ${dollars(event.depositorLosses)}.`
+          : `No depositor lost a dollar.`,
+      );
+    } else if (event.depositorLosses > 0) {
+      parts.push(
+        `With no deposit insurance, its depositors lost ${dollars(event.depositorLosses)} to ` +
+          `cover the hole and ${capital}. That money is gone.`,
+      );
+    } else {
+      parts.push(`No depositor lost a dollar: that was enough to ${capital}.`);
+    }
+    this.logTransaction(parts.join(' '));
   }
 
   /** What the next monthly payment on a customer's loan will be. */
   loanPayment(customerId: number): { interest: number; principal: number; total: number } {
-    const owed = this.customers().find(c => c.id === customerId)!.loanLiabilities;
+    const owed = this.customers().find((c) => c.id === customerId)!.loanLiabilities;
     return loanPaymentDue(owed, this.settings().repayment);
   }
 
   /** Paying off principal early destroys the loan and the deposit together. */
   prepayLoan(customerId: number): void {
     this.lockConstraint();
-    const customer = this.customers().find(c => c.id === customerId)!;
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
     const amount = Math.min(PREPAYMENT, customer.loanLiabilities);
     if (amount === 0) {
       this.logTransaction(`Customer ${customerId} has no loan to pay.`);
@@ -644,23 +723,15 @@ export class SimulationService {
     }
     if (customer.deposits < amount) {
       this.logTransaction(
-        `Customer ${customerId} prepayment of $${amount} failed — insufficient deposits.`
+        `Customer ${customerId} prepayment of $${amount} failed — insufficient deposits.`,
       );
       return;
     }
-    this.updateCustomer(customerId, c => ({
-      ...c,
-      deposits: c.deposits - amount,
-      loanLiabilities: c.loanLiabilities - amount,
-      monthsBehind: c.loanLiabilities === amount ? 0 : c.monthsBehind,
-    }));
-    this.bank.update(b => ({
-      ...b,
-      loanAssets: b.loanAssets - amount,
-      depositLiabilities: b.depositLiabilities - amount,
-    }));
+    collectLoanPayment(economy, customer, 0, amount);
+    if (customer.loanLiabilities === 0) customer.monthsBehind = 0;
     this.logTransaction(
-      `Customer ${customerId} prepaid $${amount} of principal. Debt and money were destroyed together.`
+      `Customer ${customerId} prepaid $${amount} of principal. Debt and money were destroyed ` +
+        `together.${this.settle(economy)}`,
     );
   }
 
@@ -668,92 +739,79 @@ export class SimulationService {
   payTax(party: TaxParty): void {
     this.lockConstraint();
     const name = partyName(party);
-    if (this.depositsOf(party) < TAX_PAYMENT) {
+    const economy = this.draft();
+    const account = accountOf(economy, party);
+    if (account.deposits < TAX_PAYMENT) {
       this.logTransaction(`${name} tax payment failed — insufficient deposits.`);
       return;
     }
-    if (this.bank().reserveBalance < TAX_PAYMENT) {
-      this.logTransaction(
-        `${name} tax payment failed — the bank has insufficient reserves to send to the Treasury.`
-      );
-      return;
-    }
-    this.changeDepositOf(party, -TAX_PAYMENT);
-    this.moveDepositsAndReserves(-TAX_PAYMENT);
-    this.treasury.update(t => ({ ...t, tga: t.tga + TAX_PAYMENT }));
+    fromTreasury(economy, account, -TAX_PAYMENT);
     this.logTransaction(
-      `${name} paid $${TAX_PAYMENT} in tax. A deposit was destroyed and reserves moved to the TGA.`
+      `${name} paid $${TAX_PAYMENT} in tax. A deposit was destroyed and ` +
+        `${bankName(account.bank)} sent reserves to the TGA.${this.settle(economy)}`,
     );
   }
 
   customerBuyTBill(customerId: number): void {
     this.lockConstraint();
-    const customer = this.customers().find(c => c.id === customerId)!;
+    const economy = this.draft();
+    const customer = customerOf(economy, customerId);
     // Check the money first, so that a denied purchase issues nothing.
     if (customer.deposits < TBILL_VALUE) {
       this.logTransaction(`Customer ${customerId} T-Bill purchase denied — insufficient deposits.`);
       return;
     }
-    if (this.bank().reserveBalance < TBILL_VALUE) {
-      this.logTransaction(
-        `Customer ${customerId} T-Bill purchase denied — the bank has insufficient reserves to send ` +
-        `to the Treasury. It can borrow them at the discount window.`
-      );
-      return;
-    }
-    if (this.treasury().tBillsInventory === 0) {
-      this.treasury.update(t => ({ ...t, tBillsInventory: t.tBillsInventory + 1 }));
+    const { treasury } = economy;
+    if (treasury.tBillsInventory === 0) {
+      treasury.tBillsInventory += 1;
       this.logTransaction(`Treasury auto-issued a T-Bill for Customer ${customerId}.`);
     }
-    this.updateCustomer(customerId, c => ({
-      ...c,
-      deposits: c.deposits - TBILL_VALUE,
-      tBills: c.tBills + 1,
-    }));
-    // Customer pays from bank account → reserves move from bank to TGA.
-    this.moveDepositsAndReserves(-TBILL_VALUE);
-    this.treasury.update(t => ({
-      tBillsInventory: t.tBillsInventory - 1,
-      tBillsOutstanding: t.tBillsOutstanding + 1,
-      tga: t.tga + TBILL_VALUE,
-    }));
+    // Customer pays from bank account → reserves move from the bank to the TGA.
+    fromTreasury(economy, customer, -TBILL_VALUE);
+    customer.tBills += 1;
+    treasury.tBillsInventory -= 1;
+    treasury.tBillsOutstanding += 1;
     this.logTransaction(
-      `Customer ${customerId} bought T-Bill via TreasuryDirect $${TBILL_VALUE}. ` +
-      `Reserves moved to TGA. System reserves decreased.`
+      `Customer ${customerId} bought T-Bill via TreasuryDirect $${TBILL_VALUE}. Reserves moved ` +
+        `from ${bankName(customer.bank)} to the TGA. System reserves decreased.` +
+        this.settle(economy),
     );
   }
 
   // ── Bank operations ────────────────────────────────────────────────────────
 
   /**
-   * The bank spends the interest it has earned (wages, rent, dividends), here all with the
-   * business. It pays by crediting a deposit, which puts the money back into circulation.
+   * A bank spends the interest it has earned (wages, rent, dividends), here all with the
+   * business. The business's bank credits its deposit, which puts the money back into circulation.
    */
-  payOutBankIncome(): void {
+  payOutBankIncome(id: BankId): void {
     this.lockConstraint();
-    const income = this.bank().undistributedIncome;
+    const name = bankName(id);
+    const economy = this.draft();
+    const bank = bankOf(economy, id);
+    const income = bank.undistributedIncome;
     if (income <= 0) {
-      this.logTransaction(`Bank has no unspent income.`);
+      this.logTransaction(`${name} has no unspent income.`);
       return;
     }
-    const assets = this.bankTotalAssets();
-    const ratioAfter = assets > 0 ? ((this.bankEquity() - income) / assets) * 100 : 100;
+    const { business } = economy;
+    credit(economy, business, income);
+    moveReserves(economy, id, business.bank, income);
+    bank.undistributedIncome = 0;
+    const funding = coverReserveShortfalls(economy, this.minCapitalRatio());
+    const ratioAfter = leverageRatioOf(bank);
     if (ratioAfter < this.minCapitalRatio()) {
       this.logTransaction(
-        `Bank kept its $${income} of income — paying it out would leave the leverage ratio at ` +
-        `${ratioAfter.toFixed(1)}%, below the ${this.minCapitalRatio()}% minimum.`
+        `${name} kept its $${income} of income — paying it out would leave its leverage ratio at ` +
+          `${ratioAfter.toFixed(1)}%, below the ${this.minCapitalRatio()}% minimum.`,
       );
       return;
     }
-    this.bank.update(b => ({
-      ...b,
-      depositLiabilities: b.depositLiabilities + income,
-      undistributedIncome: 0,
-    }));
-    this.changeDepositOf('business', income);
+    this.setEconomy(economy);
     this.logTransaction(
-      `Bank spent $${income} of income at the business. A new deposit put that money back into ` +
-      `circulation; bank equity fell.`
+      `${name} spent $${income} of income at the business. A new deposit put that money back into ` +
+        `circulation; the bank's equity fell. ${reserveNote(id, business.bank)}` +
+        funding.map((f) => this.fundingNote(f)).join(''),
     );
   }
 
@@ -762,104 +820,175 @@ export class SimulationService {
    * The Fed has no finite reserve tank. It creates reserves as an accounting entry.
    * The bank incurs a liability (must repay). The Fed records a loan asset.
    */
-  bankBorrowFromFed(): void {
+  bankBorrowFromFed(id: BankId): void {
     this.lockConstraint();
     // No depletion check — the Fed can always create reserves.
-    this.bank.update(b => ({
-      ...b,
-      reserveBalance: b.reserveBalance + TBILL_VALUE,
-      discountWindowDebt: b.discountWindowDebt + TBILL_VALUE,
-    }));
-    this.fed.update(f => ({
-      ...f,
-      discountWindowLoans: f.discountWindowLoans + TBILL_VALUE, // new asset
-      // reserveBalances (computed) automatically increases via bank.reserveBalance
-    }));
+    const economy = this.draft();
+    borrowAtWindow(economy, id, RESERVE_LOAN);
+    this.setEconomy(economy);
     this.logTransaction(
-      `Bank borrowed $${TBILL_VALUE} from Fed discount window. ` +
-      `Fed created $${TBILL_VALUE} in NEW reserves as an accounting entry. Bank now has a repayment obligation.`
+      `${bankName(id)} borrowed $${RESERVE_LOAN} from the Fed discount window. The Fed created ` +
+        `$${RESERVE_LOAN} in NEW reserves as an accounting entry. The bank now has to repay it.`,
     );
   }
 
-  bankRepayFed(): void {
+  bankRepayFed(id: BankId): void {
     this.lockConstraint();
-    const bank = this.bank();
-    if (bank.discountWindowDebt >= TBILL_VALUE && bank.reserveBalance >= TBILL_VALUE) {
-      this.bank.update(b => ({
-        ...b,
-        reserveBalance: b.reserveBalance - TBILL_VALUE,
-        discountWindowDebt: b.discountWindowDebt - TBILL_VALUE,
-      }));
-      this.fed.update(f => ({
-        ...f,
-        discountWindowLoans: f.discountWindowLoans - TBILL_VALUE,
-      }));
-      this.logTransaction(
-        `Bank repaid $${TBILL_VALUE} to Fed. $${TBILL_VALUE} in reserves destroyed (unwound).`
-      );
-    } else if (bank.discountWindowDebt < TBILL_VALUE) {
-      this.logTransaction(`Bank has no discount window debt to repay.`);
-    } else {
-      this.logTransaction(`Bank repayment failed — insufficient reserves.`);
+    const name = bankName(id);
+    const bank = this.bank(id);
+    const amount = Math.min(RESERVE_LOAN, bank.discountWindowDebt);
+    if (amount === 0) {
+      this.logTransaction(`${name} has no discount window debt to repay.`);
+      return;
     }
+    if (bank.reserveBalance < amount) {
+      this.logTransaction(`${name} repayment failed — insufficient reserves.`);
+      return;
+    }
+    const economy = this.draft();
+    repayWindow(economy, id, amount);
+    this.setEconomy(economy);
+    this.logTransaction(`${name} repaid $${amount} to the Fed. Those reserves no longer exist.`);
+  }
+
+  /** A bank borrows reserves overnight from the other. They change hands; none are created. */
+  bankBorrowOvernight(id: BankId): void {
+    this.lockConstraint();
+    const name = bankName(id);
+    const lender = bankName(otherBank(id));
+    if (this.bank(otherBank(id)).reserveBalance < RESERVE_LOAN) {
+      this.logTransaction(`${name} cannot borrow overnight — ${lender} has no reserves to spare.`);
+      return;
+    }
+    const economy = this.draft();
+    lendOvernight(economy, otherBank(id), RESERVE_LOAN);
+    const ratio = leverageRatioOf(bankOf(economy, id));
+    if (ratio < this.minCapitalRatio()) {
+      this.logTransaction(
+        `${lender} refused to lend to ${name} overnight — it would leave the borrower's leverage ` +
+          `ratio at ${ratio.toFixed(1)}%, below the ${this.minCapitalRatio()}% minimum. The ` +
+          `discount window is still open.`,
+      );
+      return;
+    }
+    this.setEconomy(economy);
+    this.logTransaction(
+      `${name} borrowed $${RESERVE_LOAN} overnight from ${lender} at ` +
+        `${this.overnightRate().toFixed(2)}%. Reserves moved between the banks; none were created.`,
+    );
+  }
+
+  bankRepayOvernight(id: BankId): void {
+    this.lockConstraint();
+    const name = bankName(id);
+    const bank = this.bank(id);
+    const amount = Math.min(RESERVE_LOAN, bank.interbankDebt);
+    if (amount === 0) {
+      this.logTransaction(`${name} has no overnight debt to repay.`);
+      return;
+    }
+    if (bank.reserveBalance < amount) {
+      this.logTransaction(`${name} repayment failed — insufficient reserves.`);
+      return;
+    }
+    const economy = this.draft();
+    repayOvernight(economy, id, amount);
+    this.setEconomy(economy);
+    this.logTransaction(`${name} repaid $${amount} to ${bankName(otherBank(id))}.`);
+  }
+
+  /** A bank sells some of its loans to the other for reserves. */
+  bankSellLoans(id: BankId): void {
+    this.lockConstraint();
+    const name = bankName(id);
+    const buyer = bankName(otherBank(id));
+    const economy = this.draft();
+    const amount = Math.min(LOAN_SALE, saleableLoans(economy, id));
+    if (amount === 0) {
+      this.logTransaction(`${name} has no loan to sell whose borrower is up to date.`);
+      return;
+    }
+    if (bankOf(economy, otherBank(id)).reserveBalance < amount) {
+      this.logTransaction(`${buyer} cannot buy $${amount} of loans — insufficient reserves.`);
+      return;
+    }
+    sellLoans(economy, id, amount);
+    this.setEconomy(economy);
+    this.logTransaction(
+      `${name} sold $${amount} of loans to ${buyer} for reserves, at face value. No money or debt ` +
+        `changed, and neither leverage ratio did: one asset replaced another. ${buyer} now gets ` +
+        `that share of the payments.`,
+    );
   }
 
   /**
-   * Bank buys T-Bills in the SECONDARY MARKET from the Primary Dealer, who banks here.
-   * The bank pays by crediting the dealer's deposit: new money, no reserves involved.
-   * That grows the balance sheet, so the leverage ratio applies.
+   * A bank buys a T-Bill in the SECONDARY MARKET from the Primary Dealer. The dealer's deposit
+   * rises and nobody else's falls: new money. Its own bank pays by crediting that deposit; the
+   * other bank sends reserves to the dealer's bank. A purchase that grows the buyer's balance
+   * sheet is subject to the leverage ratio.
    */
-  bankBuyTBillFromDealer(): void {
+  bankBuyTBillFromDealer(id: BankId): void {
     this.lockConstraint();
-    if (this.primaryDealer().tBills === 0) {
+    const name = bankName(id);
+    const economy = this.draft();
+    const { dealer } = economy;
+    const bank = bankOf(economy, id);
+    if (dealer.tBills === 0) {
       this.logTransaction(`Primary Dealer has no T-Bills to sell.`);
       return;
     }
-    const projectedRatio = this.leverageRatioAfterExpanding(TBILL_VALUE);
-    if (projectedRatio < this.minCapitalRatio()) {
+    if (id !== dealer.bank && bank.reserveBalance < TBILL_VALUE) {
+      this.logTransaction(`${name} T-Bill purchase denied — insufficient reserves to pay for it.`);
+      return;
+    }
+    const before = leverageRatioOf(bank);
+    bank.tBills += 1;
+    dealer.tBills -= 1;
+    credit(economy, dealer, TBILL_VALUE);
+    moveReserves(economy, id, dealer.bank, TBILL_VALUE);
+    const after = leverageRatioOf(bank);
+    if (after < this.minCapitalRatio() && after < before) {
       this.logTransaction(
-        `Bank T-Bill purchase denied — leverage ratio too low ` +
-        `(projected ${projectedRatio.toFixed(1)}% < min ${this.minCapitalRatio()}%).`
+        `${name} T-Bill purchase denied — leverage ratio too low ` +
+          `(projected ${after.toFixed(1)}% < min ${this.minCapitalRatio()}%).`,
       );
       return;
     }
-    this.bank.update(b => ({
-      ...b,
-      tBills: b.tBills + 1,
-      depositLiabilities: b.depositLiabilities + TBILL_VALUE,
-    }));
-    this.primaryDealer.update(d => ({
-      tBills: d.tBills - 1,
-      deposits: d.deposits + TBILL_VALUE,
-    }));
+    this.setEconomy(economy);
     this.logTransaction(
-      `Bank bought T-Bill from Primary Dealer (secondary market) $${TBILL_VALUE} by crediting ` +
-      `the dealer's deposit. NEW money created; reserves unchanged.`
+      `${name} bought a T-Bill from the Primary Dealer (secondary market) for $${TBILL_VALUE}. ` +
+        `NEW money created in the dealer's deposit. ` +
+        (id === dealer.bank
+          ? `Reserves unchanged.`
+          : `Reserves moved from ${name} to ${bankName(dealer.bank)}.`),
     );
   }
 
-  bankSellTBillToDealer(): void {
+  bankSellTBillToDealer(id: BankId): void {
     this.lockConstraint();
-    if (this.bank().tBills === 0) {
-      this.logTransaction(`Bank has no T-Bills to sell.`);
+    const name = bankName(id);
+    const economy = this.draft();
+    const { dealer } = economy;
+    const bank = bankOf(economy, id);
+    if (bank.tBills === 0) {
+      this.logTransaction(`${name} has no T-Bills to sell.`);
       return;
     }
-    if (this.primaryDealer().deposits < TBILL_VALUE) {
+    if (dealer.deposits < TBILL_VALUE) {
       this.logTransaction(`Primary Dealer has insufficient funds.`);
       return;
     }
-    this.bank.update(b => ({
-      ...b,
-      tBills: b.tBills - 1,
-      depositLiabilities: b.depositLiabilities - TBILL_VALUE,
-    }));
-    this.primaryDealer.update(d => ({
-      tBills: d.tBills + 1,
-      deposits: d.deposits - TBILL_VALUE,
-    }));
+    bank.tBills -= 1;
+    dealer.tBills += 1;
+    credit(economy, dealer, -TBILL_VALUE);
+    moveReserves(economy, dealer.bank, id, TBILL_VALUE);
+    const note =
+      id === dealer.bank
+        ? `reserves unchanged.`
+        : `reserves moved from ${bankName(dealer.bank)} to ${name}.`;
     this.logTransaction(
-      `Bank sold T-Bill to Primary Dealer (secondary market). The dealer paid from its deposit: ` +
-      `money destroyed; reserves unchanged.`
+      `${name} sold a T-Bill to the Primary Dealer (secondary market). The dealer paid from its ` +
+        `deposit: money destroyed; ${note}${this.settle(economy)}`,
     );
   }
 
@@ -872,31 +1001,23 @@ export class SimulationService {
    */
   dealerBuyTBillAtAuction(): void {
     this.lockConstraint();
-    if (this.treasury().tBillsInventory === 0) {
+    const economy = this.draft();
+    const { dealer, treasury } = economy;
+    if (treasury.tBillsInventory === 0) {
       this.logTransaction(`No T-Bills available at auction. Treasury must create one first.`);
       return;
     }
-    if (this.primaryDealer().deposits < TBILL_VALUE) {
+    if (dealer.deposits < TBILL_VALUE) {
       this.logTransaction(`Primary Dealer has insufficient funds for auction.`);
       return;
     }
-    if (this.bank().reserveBalance < TBILL_VALUE) {
-      this.logTransaction(`Auction purchase failed — the bank has insufficient reserves to settle it.`);
-      return;
-    }
-    this.primaryDealer.update(d => ({
-      tBills: d.tBills + 1,
-      deposits: d.deposits - TBILL_VALUE,
-    }));
-    this.moveDepositsAndReserves(-TBILL_VALUE);
-    this.treasury.update(t => ({
-      tBillsInventory: t.tBillsInventory - 1,
-      tBillsOutstanding: t.tBillsOutstanding + 1,
-      tga: t.tga + TBILL_VALUE,
-    }));
+    fromTreasury(economy, dealer, -TBILL_VALUE);
+    dealer.tBills += 1;
+    treasury.tBillsInventory -= 1;
+    treasury.tBillsOutstanding += 1;
     this.logTransaction(
-      `Primary Dealer bought T-Bill at Treasury auction $${TBILL_VALUE}. ` +
-      `Reserves moved from the bank → TGA. System reserves decreased.`
+      `Primary Dealer bought T-Bill at Treasury auction $${TBILL_VALUE}. Reserves moved from ` +
+        `${bankName(dealer.bank)} → TGA. System reserves decreased.${this.settle(economy)}`,
     );
   }
 
@@ -909,46 +1030,43 @@ export class SimulationService {
    */
   fedBuyTBillFromDealer(): void {
     this.lockConstraint();
-    if (this.primaryDealer().tBills === 0) {
+    const economy = this.draft();
+    const { dealer, fed } = economy;
+    if (dealer.tBills === 0) {
       this.logTransaction(`Primary Dealer has no T-Bills to sell to the Fed.`);
       return;
     }
-    this.primaryDealer.update(d => ({
-      tBills: d.tBills - 1,
-      deposits: d.deposits + TBILL_VALUE,
-    }));
-    this.moveDepositsAndReserves(TBILL_VALUE);
-    this.fed.update(f => ({ ...f, tBillAssets: f.tBillAssets + 1 }));
+    dealer.tBills -= 1;
+    credit(economy, dealer, TBILL_VALUE);
+    bankOf(economy, dealer.bank).reserveBalance += TBILL_VALUE;
+    fed.tBillAssets += 1;
+    this.setEconomy(economy);
     this.logTransaction(
-      `Fed bought T-Bill from Primary Dealer (OMO) $${TBILL_VALUE}. ` +
-      `$${TBILL_VALUE} in NEW reserves and a new dealer deposit created. Fed balance sheet EXPANDED.`
+      `Fed bought T-Bill from Primary Dealer (OMO) $${TBILL_VALUE}. $${TBILL_VALUE} in NEW ` +
+        `reserves at ${bankName(dealer.bank)} and a new dealer deposit. Fed balance sheet EXPANDED.`,
     );
   }
 
   /** Fed sells T-Bills to Primary Dealer. Reserves and the dealer's deposit are destroyed. */
   fedSellTBillToDealer(): void {
     this.lockConstraint();
-    if (this.fed().tBillAssets === 0) {
+    const economy = this.draft();
+    const { dealer, fed } = economy;
+    if (fed.tBillAssets === 0) {
       this.logTransaction(`Fed has no T-Bills to sell (SOMA empty).`);
       return;
     }
-    if (this.primaryDealer().deposits < TBILL_VALUE) {
+    if (dealer.deposits < TBILL_VALUE) {
       this.logTransaction(`Primary Dealer has insufficient funds to buy from Fed.`);
       return;
     }
-    if (this.bank().reserveBalance < TBILL_VALUE) {
-      this.logTransaction(`Fed sale failed — the bank has insufficient reserves to settle it.`);
-      return;
-    }
-    this.fed.update(f => ({ ...f, tBillAssets: f.tBillAssets - 1 }));
-    this.primaryDealer.update(d => ({
-      tBills: d.tBills + 1,
-      deposits: d.deposits - TBILL_VALUE,
-    }));
-    this.moveDepositsAndReserves(-TBILL_VALUE);
+    fed.tBillAssets -= 1;
+    dealer.tBills += 1;
+    credit(economy, dealer, -TBILL_VALUE);
+    bankOf(economy, dealer.bank).reserveBalance -= TBILL_VALUE;
     this.logTransaction(
-      `Fed sold T-Bill to Primary Dealer (OMO) $${TBILL_VALUE}. ` +
-      `$${TBILL_VALUE} in reserves and dealer deposit DESTROYED. Fed balance sheet CONTRACTED.`
+      `Fed sold T-Bill to Primary Dealer (OMO) $${TBILL_VALUE}. $${TBILL_VALUE} in reserves and ` +
+        `dealer deposit DESTROYED. Fed balance sheet CONTRACTED.${this.settle(economy)}`,
     );
   }
 
@@ -956,9 +1074,9 @@ export class SimulationService {
 
   createTBill(): void {
     this.lockConstraint();
-    this.treasury.update(t => ({ ...t, tBillsInventory: t.tBillsInventory + 1 }));
+    this.treasury.update((t) => ({ ...t, tBillsInventory: t.tBillsInventory + 1 }));
     this.logTransaction(
-      `US Treasury created a new T-Bill (not yet sold, so not yet part of the national debt).`
+      `US Treasury created a new T-Bill (not yet sold, so not yet part of the national debt).`,
     );
   }
 
@@ -972,20 +1090,22 @@ export class SimulationService {
       this.logTransaction(`Treasury spending denied — TGA balance insufficient.`);
       return;
     }
-    this.treasury.update(t => ({ ...t, tga: t.tga - GOVERNMENT_PAYMENT }));
-    this.changeDepositOf(recipient, GOVERNMENT_PAYMENT);
-    this.moveDepositsAndReserves(GOVERNMENT_PAYMENT);
+    const economy = this.draft();
+    const account = accountOf(economy, recipient);
+    fromTreasury(economy, account, GOVERNMENT_PAYMENT);
+    this.setEconomy(economy);
     this.logTransaction(
-      `Treasury spent $${GOVERNMENT_PAYMENT} from TGA → ${partyName(recipient)} received a deposit. ` +
-      `Reserves injected into banking system (fiscal spending = reserve injection).`
+      `Treasury spent $${GOVERNMENT_PAYMENT} from TGA → ${partyName(recipient)} received a ` +
+        `deposit. Reserves injected into ${bankName(account.bank)} (fiscal spending = reserve ` +
+        `injection).`,
     );
   }
 
   billsHeldBy(holder: TBillHolder): number {
-    if (holder === 'bank') return this.bank().tBills;
+    if (holder === 'A' || holder === 'B') return this.bank(holder).tBills;
     if (holder === 'dealer') return this.primaryDealer().tBills;
     if (holder === 'fed') return this.fed().tBillAssets;
-    return this.customers().find(c => c.id === holder)!.tBills;
+    return this.customers().find((c) => c.id === holder)!.tBills;
   }
 
   /**
@@ -995,10 +1115,13 @@ export class SimulationService {
   matureTBill(holder: TBillHolder): void {
     this.lockConstraint();
     const name =
-      holder === 'bank' ? 'the bank' :
-      holder === 'dealer' ? 'the Primary Dealer' :
-      holder === 'fed' ? 'the Fed' :
-      `Customer ${holder}`;
+      holder === 'A' || holder === 'B'
+        ? bankName(holder)
+        : holder === 'dealer'
+          ? 'the Primary Dealer'
+          : holder === 'fed'
+            ? 'the Fed'
+            : `Customer ${holder}`;
     if (this.billsHeldBy(holder) === 0) {
       this.logTransaction(`No T-Bill to mature: ${name} holds none.`);
       return;
@@ -1006,46 +1129,35 @@ export class SimulationService {
     if (this.treasury().tga < TBILL_VALUE) {
       this.logTransaction(
         `T-Bill held by ${name} not repaid — TGA insufficient. The Treasury must sell new T-Bills ` +
-        `or collect taxes first.`
+          `or collect taxes first.`,
       );
       return;
     }
 
+    const economy = this.draft();
+    const { fed, treasury, dealer } = economy;
     let effect: string;
     if (holder === 'fed') {
-      this.fed.update(f => ({ ...f, tBillAssets: f.tBillAssets - 1 }));
+      fed.tBillAssets -= 1;
+      treasury.tga -= TBILL_VALUE;
       effect = `The Fed's balance sheet shrank; the money that left the TGA is gone.`;
-    } else if (holder === 'bank') {
-      this.bank.update(b => ({
-        ...b,
-        tBills: b.tBills - 1,
-        reserveBalance: b.reserveBalance + TBILL_VALUE,
-      }));
+    } else if (holder === 'A' || holder === 'B') {
+      const bank = bankOf(economy, holder);
+      bank.tBills -= 1;
+      bank.reserveBalance += TBILL_VALUE;
+      treasury.tga -= TBILL_VALUE;
       effect = `Reserves returned to the bank; no deposit changed.`;
     } else {
-      if (holder === 'dealer') {
-        this.primaryDealer.update(d => ({
-          tBills: d.tBills - 1,
-          deposits: d.deposits + TBILL_VALUE,
-        }));
-      } else {
-        this.updateCustomer(holder, c => ({
-          ...c,
-          tBills: c.tBills - 1,
-          deposits: c.deposits + TBILL_VALUE,
-        }));
-      }
-      this.moveDepositsAndReserves(TBILL_VALUE);
-      effect = `The holder's deposit and the bank's reserves rose.`;
+      const account = holder === 'dealer' ? dealer : customerOf(economy, holder);
+      account.tBills -= 1;
+      fromTreasury(economy, account, TBILL_VALUE);
+      effect = `The holder's deposit and its bank's reserves rose.`;
     }
-    this.treasury.update(t => ({
-      ...t,
-      tga: t.tga - TBILL_VALUE,
-      tBillsOutstanding: t.tBillsOutstanding - 1,
-    }));
+    treasury.tBillsOutstanding -= 1;
+    this.setEconomy(economy);
     this.logTransaction(
       `A $${TBILL_VALUE} T-Bill held by ${name} matured and was repaid from the TGA. ${effect} ` +
-      `National debt fell.`
+        `National debt fell.`,
     );
   }
 }

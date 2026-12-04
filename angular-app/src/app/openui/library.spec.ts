@@ -49,9 +49,10 @@ describe('OpenUI panels', () => {
     expect(headings).toEqual([
       'Time and Debt',
       'Customer 1',
-      'Customer 2',
       'Business',
-      'Bank Branch',
+      'Bank A',
+      'Bank B',
+      'Customer 2',
       'Primary Dealer',
       'Federal Reserve',
       'US Treasury',
@@ -63,10 +64,10 @@ describe('OpenUI panels', () => {
   it('updates every affected panel when state changes', async () => {
     const { fixture, sim, panel } = await render();
 
-    sim.bankBorrowFromFed();
+    sim.bankBorrowFromFed('A');
     await fixture.whenStable();
 
-    expect(panel('app-bank-branch').textContent).toContain('$31,000');
+    expect(panel('app-bank-branch', 0).textContent).toContain('$13,000');
     expect(panel('app-federal-reserve').textContent).toContain('$31,000');
     expect(panel('app-transaction-log').textContent).toContain('1 entry');
   });
@@ -86,19 +87,38 @@ describe('OpenUI panels', () => {
     await press(panel('app-customer', 1), 'Pay $1,000 tax');
     await press(panel('app-business'), 'Pay $1,000 tax');
 
-    // 8000 + 2000 pay + 15000 loan - 1000 shopping - 1000 prepayment - 1000 tax
+    // 8000 + 2000 pay + 6000 loan - 1000 shopping - 1000 prepayment - 1000 tax
     expect(sim.customers()[0].deposits).toBe(10000);
     expect(sim.customers()[1]).toMatchObject({
-      deposits: 22000,
+      deposits: 13000,
       cash: 0,
       tBills: 0,
-      loanLiabilities: 44000,
+      loanLiabilities: 35000,
     });
     // 50000 - 2000 pay + 1000 shopping - 1000 tax
     expect(sim.business().deposits).toBe(48000);
     // Ten presses, plus the entry for the T-bill that the Treasury auto-issues.
     expect(sim.log().length).toBe(11);
     vi.restoreAllMocks();
+  });
+
+  it('wires each bank card to its own bank', async () => {
+    const { sim, panel, press } = await render();
+    const [bankA, bankB] = [panel('app-bank-branch', 0), panel('app-bank-branch', 1)];
+
+    await press(bankA, 'Sell $5,000 of loans');
+
+    expect(sim.bank('A').loanAssets).toBe(45000);
+    expect(bankB.textContent).toContain('$35,000');
+    expect(panel('app-customer', 0).textContent).toContain('Bank B bought $5,000 of this loan');
+
+    await press(
+      bankB.querySelector('[aria-label="Overnight loans from Bank A"]') as HTMLElement,
+      'Borrow $1,000',
+    );
+
+    expect(sim.bank('B').interbankDebt).toBe(1000);
+    expect(bankA.textContent).toContain('Lent to Bank B');
   });
 
   it('lets time pass from the time panel and shows it everywhere', async () => {
@@ -140,7 +160,7 @@ describe('OpenUI panels', () => {
     await press(panel('app-customer', 1), 'Default on loan');
 
     expect(panel('app-customer', 1).textContent).toContain('no new mortgage for 84 months');
-    expect(panel('app-bank-branch').textContent).toContain('$21,000');
+    expect(panel('app-bank-branch', 1).textContent).toContain('$21,000');
 
     const box = panel('app-timeline').querySelector<HTMLInputElement>('input[name="jobLoss"]')!;
     box.click();
@@ -182,11 +202,11 @@ describe('OpenUI panels', () => {
 
   it('starts over from the Reset button in the header', async () => {
     const { element, sim, press } = await render();
-    sim.bankBorrowFromFed();
+    sim.bankBorrowFromFed('A');
 
     await press(element.querySelector('app-header') as HTMLElement, 'Reset');
 
-    expect(sim.bank().reserveBalance).toBe(30000);
+    expect(sim.bank('A').reserveBalance).toBe(12000);
     expect(sim.log()).toEqual([]);
     expect(element.querySelector<HTMLInputElement>('#capitalRatio')!.disabled).toBe(false);
   });
@@ -203,7 +223,7 @@ describe('OpenUI panels', () => {
 
     await press(dealer, 'Buy from Fed (drains reserves)');
     await press(dealer, 'Sell to bank');
-    expect(sim.bank().tBills).toBe(11);
+    expect(sim.bank('B').tBills).toBe(6);
 
     await press(dealer, 'Buy from bank');
     expect(sim.primaryDealer().tBills).toBe(1);

@@ -36,8 +36,9 @@
 
 <ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb.toFixed(2) + '%'">
   <p class="detail">
-    The Fed pays banks this rate on their reserves each month. Here it also sets the T-bill rate,
-    and the discount window charges 0.10 more. The Fed&rsquo;s own holdings pay a fixed 3.90%, like
+    The Fed pays banks this rate on their reserves each month. Here it also sets the T-bill rate.
+    Here banks lend each other reserves overnight at 0.05 more (the real market rate can sit
+    slightly below the Fed&rsquo;s), and the discount window charges 0.10 more. The Fed&rsquo;s own holdings pay a fixed 3.90%, like
     the long-term securities in much of its real portfolio, so a higher rate can cause losses.
   </p>
   <label class="rate">

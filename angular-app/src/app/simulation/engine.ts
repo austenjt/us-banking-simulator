@@ -3,12 +3,16 @@
  * Everything is in whole dollars and nothing is random, so a run can always be repeated.
  */
 import type {
+  Account,
+  BankFlows,
+  BankId,
   BankState,
   CustomerState,
   DefaultEvent,
   Economy,
   EconomyEvent,
   FailureEvent,
+  Funding,
   MonthFlows,
   PolicySettings,
   Snapshot,
@@ -24,6 +28,11 @@ export const MORTGAGE_RATE = 6;
 export const FED_PORTFOLIO_YIELD = 3.9;
 /** The discount window rate is this far above the rate on reserves. */
 export const DISCOUNT_SPREAD = 0.1;
+/**
+ * One bank lends to the other overnight this far above the rate on reserves: more than the lender
+ * earns by leaving the money at the Fed, less than the borrower pays at the discount window.
+ */
+export const INTERBANK_SPREAD = 0.05;
 /** Income tax on wages, in percent. */
 export const TAX_RATE = 20;
 /** The business pays out this percent of its deposit as wages each month. */
@@ -40,6 +49,20 @@ export const FAILURE_RATIO = 2;
 export const INSURANCE_LIMIT = 250000;
 /** A reopened bank gets at least, and at most, this much equity as a percent of its assets. */
 const REOPENING_RATIO = { least: 8, most: 25 };
+
+export const BANK_IDS: readonly BankId[] = ['A', 'B'];
+
+export const otherBank = (id: BankId): BankId => (id === 'A' ? 'B' : 'A');
+
+export const bankOf = (economy: Economy, id: BankId): BankState =>
+  economy.banks.find((bank) => bank.id === id)!;
+
+/** Everyone whose money is a deposit at one of the banks. */
+export const depositorsOf = (economy: Economy): Account[] => [
+  ...economy.customers,
+  economy.business,
+  economy.dealer,
+];
 
 /** One month of a yearly percentage rate applied to a balance. */
 const monthly = (balance: number, yearlyPercent: number): number =>
@@ -58,6 +81,8 @@ export function loanPaymentDue(
   return { interest, principal, total: interest + principal };
 }
 
+const emptyBankFlows = (): BankFlows => ({ income: 0, spent: 0, loanLosses: 0 });
+
 export function emptyFlows(): MonthFlows {
   return {
     wages: 0,
@@ -70,6 +95,7 @@ export function emptyFlows(): MonthFlows {
     refusedLoans: 0,
     bankIncome: 0,
     bankSpent: 0,
+    byBank: { A: emptyBankFlows(), B: emptyBankFlows() },
     fedIncome: 0,
     reserveInterest: 0,
     remitted: 0,
@@ -80,6 +106,7 @@ export function emptyFlows(): MonthFlows {
     billsIssuedToFed: 0,
     billsRetired: 0,
     discountBorrowed: 0,
+    interbankBorrowed: 0,
     defaults: 0,
     loanLosses: 0,
     bankFailures: 0,
@@ -89,19 +116,42 @@ export function emptyFlows(): MonthFlows {
 }
 
 export function addFlows(a: MonthFlows, b: MonthFlows): MonthFlows {
-  const total = { ...a };
-  for (const key of Object.keys(total) as (keyof MonthFlows)[]) total[key] += b[key];
+  const total = emptyFlows();
+  for (const key of Object.keys(total) as (keyof MonthFlows)[]) {
+    if (key !== 'byBank') total[key] = a[key] + b[key];
+  }
+  for (const id of BANK_IDS) {
+    for (const key of Object.keys(total.byBank[id]) as (keyof BankFlows)[]) {
+      total.byBank[id][key] = a.byBank[id][key] + b.byBank[id][key];
+    }
+  }
   return total;
 }
 
+// ── One bank's balance sheet ─────────────────────────────────────────────────
+
+/**
+ * Total assets. A reserve account that is overdrawn during a month is something the bank owes,
+ * not a negative asset.
+ */
 export function bankAssetsOf(bank: BankState): number {
   return (
-    bank.reserveBalance + bank.loanAssets + bank.tBills * TBILL_VALUE + bank.foreclosedProperty
+    Math.max(0, bank.reserveBalance) +
+    bank.loanAssets +
+    bank.interbankLoans +
+    bank.tBills * TBILL_VALUE +
+    bank.foreclosedProperty
   );
 }
 
 export function bankEquityOf(bank: BankState): number {
-  return bankAssetsOf(bank) - bank.depositLiabilities - bank.discountWindowDebt;
+  return (
+    bankAssetsOf(bank) +
+    Math.min(0, bank.reserveBalance) -
+    bank.depositLiabilities -
+    bank.discountWindowDebt -
+    bank.interbankDebt
+  );
 }
 
 /** Equity as a share of total assets, in percent. */
@@ -116,30 +166,237 @@ export function isFailing(bank: BankState): boolean {
   return (assets > 0 || equity < 0) && equity * 100 <= assets * FAILURE_RATIO;
 }
 
+// ── Money and reserves moving ────────────────────────────────────────────────
+// All of these change the economy they are given.
+
+/** A deposit is created (or destroyed, if negative) at the holder's bank. */
+export function credit(economy: Economy, account: Account, amount: number): void {
+  account.deposits += amount;
+  bankOf(economy, account.bank).depositLiabilities += amount;
+}
+
+/** Reserves pass from one bank's account at the Fed to the other's. */
+export function moveReserves(economy: Economy, from: BankId, to: BankId, amount: number): void {
+  bankOf(economy, from).reserveBalance -= amount;
+  bankOf(economy, to).reserveBalance += amount;
+}
+
 /**
- * The bank takes a borrower's homes and cancels the whole loan. What the homes do not cover is a
- * loss to the bank. No deposit changes: the money the loan created is still out there.
+ * One depositor pays another. Between two banks, the payer's bank sends the same amount of
+ * reserves to the payee's bank. No money is created or destroyed.
+ */
+export function pay(economy: Economy, from: Account, to: Account, amount: number): void {
+  credit(economy, from, -amount);
+  credit(economy, to, amount);
+  moveReserves(economy, from.bank, to.bank, amount);
+}
+
+/** Positive: the Treasury pays the account. Negative: the account pays the Treasury. */
+export function fromTreasury(economy: Economy, account: Account, amount: number): void {
+  credit(economy, account, amount);
+  bankOf(economy, account.bank).reserveBalance += amount;
+  economy.treasury.tga -= amount;
+}
+
+// ── Borrowing reserves ───────────────────────────────────────────────────────
+
+/** One bank lends reserves to the other overnight. */
+export function lendOvernight(economy: Economy, lender: BankId, amount: number): void {
+  const borrower = otherBank(lender);
+  moveReserves(economy, lender, borrower, amount);
+  bankOf(economy, lender).interbankLoans += amount;
+  bankOf(economy, borrower).interbankDebt += amount;
+}
+
+export function repayOvernight(economy: Economy, borrower: BankId, amount: number): void {
+  const lender = otherBank(borrower);
+  moveReserves(economy, borrower, lender, amount);
+  bankOf(economy, borrower).interbankDebt -= amount;
+  bankOf(economy, lender).interbankLoans -= amount;
+}
+
+/** The Fed creates new reserves and lends them. */
+export function borrowAtWindow(economy: Economy, id: BankId, amount: number): void {
+  const bank = bankOf(economy, id);
+  bank.reserveBalance += amount;
+  bank.discountWindowDebt += amount;
+  economy.fed.discountWindowLoans += amount;
+}
+
+export function repayWindow(economy: Economy, id: BankId, amount: number): void {
+  borrowAtWindow(economy, id, -amount);
+}
+
+/** If each bank has lent to the other, the two loans cancel as far as they match. */
+function netOvernight(economy: Economy): void {
+  const [a, b] = economy.banks;
+  const matched = Math.min(a.interbankLoans, b.interbankLoans);
+  for (const bank of [a, b]) {
+    bank.interbankLoans -= matched;
+    bank.interbankDebt -= matched;
+  }
+}
+
+/**
+ * No reserve account may stay overdrawn. A short bank first stops lending to the other, then
+ * borrows the other's spare reserves, if it has enough capital to be trusted with them, and takes
+ * the rest from the discount window.
+ */
+export function coverReserveShortfalls(economy: Economy, minLeverageRatio: number): Funding[] {
+  const funding = BANK_IDS.map((bank) => ({ bank, interbank: 0, discount: 0 }));
+  if (economy.banks.some((bank) => bank.reserveBalance < 0)) netOvernight(economy);
+  // Calling in a loan can leave the other bank short, so go round twice.
+  for (const id of [...BANK_IDS, ...BANK_IDS]) {
+    const bank = bankOf(economy, id);
+    const other = bankOf(economy, otherBank(id));
+    const taken = funding.find((f) => f.bank === id)!;
+    if (bank.reserveBalance >= 0) continue;
+
+    const called = Math.min(-bank.reserveBalance, bank.interbankLoans);
+    if (called > 0) repayOvernight(economy, other.id, called);
+
+    if (leverageRatioOf(bank) >= minLeverageRatio) {
+      const amount = Math.min(-bank.reserveBalance, Math.max(0, other.reserveBalance));
+      if (amount > 0) {
+        lendOvernight(economy, other.id, amount);
+        taken.interbank += amount;
+      }
+    }
+
+    const rest = -bank.reserveBalance;
+    if (rest > 0) {
+      borrowAtWindow(economy, id, rest);
+      taken.discount += rest;
+    }
+  }
+  return funding.filter((f) => f.interbank > 0 || f.discount > 0);
+}
+
+/**
+ * The end of a month: what was borrowed to cover reserves is paid back, and borrowed again only
+ * as far as it is still needed. Returns how much more is owed to each source than before.
+ */
+function settleReserves(
+  economy: Economy,
+  minLeverageRatio: number,
+): { interbank: number; discount: number } {
+  const before = economy.banks.map((b) => ({ ...b }));
+  for (const bank of economy.banks) {
+    repayOvernight(economy, bank.id, bank.interbankDebt);
+    repayWindow(economy, bank.id, bank.discountWindowDebt);
+  }
+  coverReserveShortfalls(economy, minLeverageRatio);
+  const grown = (key: 'interbankDebt' | 'discountWindowDebt') =>
+    economy.banks.reduce((sum, bank, i) => sum + Math.max(0, bank[key] - before[i][key]), 0);
+  return { interbank: grown('interbankDebt'), discount: grown('discountWindowDebt') };
+}
+
+// ── Loans ────────────────────────────────────────────────────────────────────
+
+/** How much of a customer's loan a bank owns. */
+export function loanHeldBy(customer: CustomerState, bank: BankId): number {
+  return customer.bank === bank ? customer.loanLiabilities - customer.loanSold : customer.loanSold;
+}
+
+/** The part of a payment or recovery on a loan that belongs to the bank which bought into it. */
+function buyersShare(customer: CustomerState, amount: number): number {
+  const { loanLiabilities: loan, loanSold: sold } = customer;
+  if (loan === 0) return 0;
+  const share = Math.round((amount * sold) / loan);
+  return Math.min(Math.max(share, amount - (loan - sold)), sold, amount);
+}
+
+/** Loans a bank could sell at face value: those whose borrowers are not behind. */
+export function saleableLoans(economy: Economy, seller: BankId): number {
+  return economy.customers
+    .filter((c) => c.monthsBehind === 0)
+    .reduce((sum, c) => sum + loanHeldBy(c, seller), 0);
+}
+
+/**
+ * A bank sells loans to the other for reserves, at face value. The borrower still pays at the
+ * same bank, which passes the buyer its share. Loans bought from the other bank go back first.
+ * Returns the amount sold.
+ */
+export function sellLoans(economy: Economy, seller: BankId, wanted: number): number {
+  const buyer = otherBank(seller);
+  const current = economy.customers.filter((c) => c.monthsBehind === 0);
+  let left = wanted;
+  const boughtFirst = [
+    ...current.filter((c) => c.bank === buyer),
+    ...current.filter((c) => c.bank === seller),
+  ];
+  for (const customer of boughtFirst) {
+    const amount = Math.min(left, loanHeldBy(customer, seller));
+    customer.loanSold += customer.bank === buyer ? -amount : amount;
+    left -= amount;
+  }
+  const sold = wanted - left;
+  bankOf(economy, seller).loanAssets -= sold;
+  bankOf(economy, buyer).loanAssets += sold;
+  moveReserves(economy, buyer, seller, sold);
+  return sold;
+}
+
+/**
+ * A payment from the borrower's deposit. The borrower's bank collects it and passes the share it
+ * has sold to the other bank, in reserves. Returns the interest each bank earned.
+ */
+export function collectLoanPayment(
+  economy: Economy,
+  customer: CustomerState,
+  interest: number,
+  principal: number,
+): Record<BankId, number> {
+  const buyer = otherBank(customer.bank);
+  const interestOn = buyersShare(customer, interest);
+  const principalOn = buyersShare(customer, principal);
+  credit(economy, customer, -(interest + principal));
+  moveReserves(economy, customer.bank, buyer, interestOn + principalOn);
+  bankOf(economy, customer.bank).loanAssets -= principal - principalOn;
+  bankOf(economy, buyer).loanAssets -= principalOn;
+  customer.loanLiabilities -= principal;
+  customer.loanSold -= principalOn;
+  const earned = { A: 0, B: 0 };
+  earned[customer.bank] += interest - interestOn;
+  earned[buyer] += interestOn;
+  return earned;
+}
+
+/**
+ * The lenders take a borrower's homes and cancel the whole loan. What the homes do not cover is a
+ * loss to them. No deposit changes: the money the loan created is still out there.
  * Changes the economy it is given.
  */
 export function foreclose(economy: Economy, customerId: number, homeValue: number): DefaultEvent {
-  const { bank } = economy;
   const customer = economy.customers.find((c) => c.id === customerId)!;
   const loan = customer.loanLiabilities;
   const value = Math.round((loan * homeValue) / 100);
-  bank.loanAssets -= loan;
-  bank.foreclosedProperty += value;
-  bank.undistributedIncome -= loan - value;
+  const bought = buyersShare(customer, value);
+  const losses = { A: 0, B: 0 };
+  for (const id of BANK_IDS) {
+    const bank = bankOf(economy, id);
+    const owed = loanHeldBy(customer, id);
+    const got = id === customer.bank ? value - bought : bought;
+    bank.loanAssets -= owed;
+    bank.foreclosedProperty += got;
+    bank.undistributedIncome -= owed - got;
+    losses[id] = owed - got;
+  }
   customer.loanLiabilities = 0;
+  customer.loanSold = 0;
   customer.properties = 0;
   customer.monthsBehind = 0;
   customer.barredMonths = BARRED_MONTHS;
-  return { type: 'default', customerId, loan, homeValue: value, loss: loan - value };
+  return { type: 'default', customerId, loan, homeValue: value, loss: loan - value, losses };
 }
+
+// ── Failure ──────────────────────────────────────────────────────────────────
 
 /** Splits an amount between depositors in proportion to what each has at stake. */
 function takeFromDeposits(
-  bank: BankState,
-  stakes: { account: { deposits: number }; stake: number }[],
+  economy: Economy,
+  stakes: { account: Account; stake: number }[],
   amount: number,
 ): number {
   const total = stakes.reduce((sum, s) => sum + s.stake, 0);
@@ -154,53 +411,64 @@ function takeFromDeposits(
       left -= 1;
     }
   }
-  stakes.forEach((s, i) => {
-    s.account.deposits -= shares[i];
-    bank.depositLiabilities -= shares[i];
-  });
+  stakes.forEach((s, i) => credit(economy, s.account, -shares[i]));
   return wanted - left;
 }
 
 /**
- * A failed bank is closed and reopened at once, with the old owners wiped out.
+ * A failed bank is closed and reopened at once, with the old owners wiped out. What it owes the
+ * other bank overnight ranks behind its deposits, so that is lost first.
  *
- * With deposit insurance the government pays in reserves: enough to cover the hole and to give the
- * reopened bank its capital. Only deposits above the insured limit share in the hole. Without
+ * With deposit insurance the government then pays in reserves: enough to cover the hole and to give
+ * the reopened bank its capital. Only deposits above the insured limit share in the hole. Without
  * insurance, depositors lose enough of their deposits to do the same.
  * Changes the economy it is given. The caller covers any shortfall this leaves in the TGA.
  */
 export function resolveFailure(
   economy: Economy,
+  id: BankId,
   depositInsurance: boolean,
   minLeverageRatio: number,
 ): FailureEvent {
-  const { bank, customers, business, dealer, treasury } = economy;
-  const depositors = [...customers, business, dealer];
+  const bank = bankOf(economy, id);
+  const lender = bankOf(economy, otherBank(id));
+  const depositors = depositorsOf(economy).filter((account) => account.bank === id);
   const ratio =
     Math.min(Math.max(minLeverageRatio, REOPENING_RATIO.least), REOPENING_RATIO.most) / 100;
   let insurancePaid = 0;
   let depositorLosses = 0;
 
+  const writeOffInterbank = (wanted: number): number => {
+    const amount = Math.min(Math.max(0, wanted), bank.interbankDebt);
+    bank.interbankDebt -= amount;
+    lender.interbankLoans -= amount;
+    lender.undistributedIncome -= amount;
+    return amount;
+  };
+  let interbankLosses: number;
+
   if (depositInsurance) {
+    interbankLosses = writeOffInterbank(-bankEquityOf(bank));
     const hole = Math.max(0, -bankEquityOf(bank));
-    if (hole > 0) {
+    if (hole > 0 && bank.depositLiabilities > 0) {
       const lossShare = Math.min(1, hole / bank.depositLiabilities);
       const uninsured = depositors.map((account) => ({
         account,
         stake: Math.max(0, account.deposits - INSURANCE_LIMIT),
       }));
       const atStake = uninsured.reduce((sum, s) => sum + s.stake, 0);
-      depositorLosses = takeFromDeposits(bank, uninsured, Math.floor(atStake * lossShare));
+      depositorLosses = takeFromDeposits(economy, uninsured, Math.floor(atStake * lossShare));
     }
     // New reserves are an asset and equity at once: solve equity = ratio × (owed + equity).
-    const owed = bank.depositLiabilities + bank.discountWindowDebt;
+    const owed = bank.depositLiabilities + bank.discountWindowDebt + bank.interbankDebt;
     insurancePaid = Math.ceil((ratio * owed) / (1 - ratio)) - bankEquityOf(bank);
     bank.reserveBalance += insurancePaid;
-    treasury.tga -= insurancePaid;
+    economy.treasury.tga -= insurancePaid;
   } else {
     const needed = Math.ceil(ratio * bankAssetsOf(bank)) - bankEquityOf(bank);
+    interbankLosses = writeOffInterbank(needed);
     const everyone = depositors.map((account) => ({ account, stake: account.deposits }));
-    depositorLosses = takeFromDeposits(bank, everyone, needed);
+    depositorLosses = takeFromDeposits(economy, everyone, needed - interbankLosses);
   }
 
   bank.paidInCapital = bankEquityOf(bank);
@@ -208,11 +476,31 @@ export function resolveFailure(
   bank.failures += 1;
   return {
     type: 'failure',
+    bank: id,
     insured: depositInsurance,
+    interbankLosses,
     insurancePaid,
     depositorLosses,
     equity: bank.paidInCapital,
   };
+}
+
+/**
+ * Closes and reopens every bank without enough capital left. One failure can cause another, through
+ * the money lent overnight; each bank is dealt with once at most.
+ */
+export function resolveFailures(
+  economy: Economy,
+  depositInsurance: boolean,
+  minLeverageRatio: number,
+): FailureEvent[] {
+  const events: FailureEvent[] = [];
+  const next = () =>
+    economy.banks.find((bank) => isFailing(bank) && !events.some((e) => e.bank === bank.id));
+  for (let bank = next(); bank; bank = next()) {
+    events.push(resolveFailure(economy, bank.id, depositInsurance, minLeverageRatio));
+  }
+  return events;
 }
 
 /**
@@ -223,21 +511,19 @@ export function coverTreasuryShortfall(
   economy: Economy,
   fedBuysNewDebt: boolean,
 ): { billsIssued: number; billsIssuedToFed: number } {
-  const { fed, bank, treasury, dealer } = economy;
+  const { fed, treasury, dealer } = economy;
   let billsIssued = 0;
   let billsIssuedToFed = 0;
   while (treasury.tga < 0) {
     if (!fedBuysNewDebt && dealer.deposits >= TBILL_VALUE) {
-      dealer.deposits -= TBILL_VALUE;
-      bank.depositLiabilities -= TBILL_VALUE;
-      bank.reserveBalance -= TBILL_VALUE;
+      fromTreasury(economy, dealer, -TBILL_VALUE);
       dealer.tBills += 1;
     } else {
       // The dealer buys and sells straight on to the Fed, which creates the money.
       fed.tBillAssets += 1;
       billsIssuedToFed += 1;
+      treasury.tga += TBILL_VALUE;
     }
-    treasury.tga += TBILL_VALUE;
     treasury.tBillsOutstanding += 1;
     billsIssued += 1;
   }
@@ -246,13 +532,12 @@ export function coverTreasuryShortfall(
 
 /** The headline totals of an economy, with what happened in the month that led to it. */
 export function snapshotOf(economy: Economy, month: number, flows: MonthFlows): Snapshot {
-  const { customers, business, dealer, treasury } = economy;
+  const { customers, treasury } = economy;
   return {
     month,
     money:
-      customers.reduce((sum, c) => sum + c.deposits + c.cash, 0) +
-      business.deposits +
-      dealer.deposits,
+      depositorsOf(economy).reduce((sum, account) => sum + account.deposits, 0) +
+      customers.reduce((sum, c) => sum + c.cash, 0),
     privateDebt: customers.reduce((sum, c) => sum + c.loanLiabilities, 0),
     governmentDebt: treasury.tBillsOutstanding * TBILL_VALUE,
     wages: flows.wages,
@@ -266,48 +551,30 @@ export function stepMonth(
   minLeverageRatio: number,
 ): { economy: Economy; flows: MonthFlows; events: EconomyEvent[] } {
   const economy = structuredClone(start);
-  const { fed, bank, customers, business, treasury, dealer } = economy;
+  const { fed, banks, customers, business, treasury, dealer } = economy;
   const flows = emptyFlows();
   const events: EconomyEvent[] = [];
   const outOfWork = (index: number) => index === 0 && settings.jobLoss;
-
-  type Account = { deposits: number };
-
-  /** A deposit is created (or destroyed, if negative) and nothing else moves. */
-  const credit = (account: Account, amount: number) => {
-    account.deposits += amount;
-    bank.depositLiabilities += amount;
-  };
-  const transfer = (from: Account, to: Account, amount: number) => {
-    from.deposits -= amount;
-    to.deposits += amount;
-  };
-  /** Positive: the Treasury pays the account. Negative: the account pays the Treasury. */
-  const fromTreasury = (account: Account, amount: number) => {
-    credit(account, amount);
-    bank.reserveBalance += amount;
-    treasury.tga -= amount;
-  };
+  const loanInterest = { A: 0, B: 0 };
 
   // 1–4. Wages, taxes, loan payments and shopping, one customer at a time.
   const wageBill = Math.round((business.deposits * WAGE_RATE) / 100);
   const firstWage = Math.round((wageBill * FIRST_WAGE_SHARE) / 100);
-  customers.forEach((customer: CustomerState, index) => {
+  customers.forEach((customer, index) => {
     const wage = outOfWork(index) ? 0 : index === 0 ? firstWage : wageBill - firstWage;
     if (customer.barredMonths > 0) customer.barredMonths -= 1;
-    transfer(business, customer, wage);
+    pay(economy, business, customer, wage);
     flows.wages += wage;
 
     const tax = Math.round((wage * TAX_RATE) / 100);
-    fromTreasury(customer, -tax);
+    fromTreasury(economy, customer, -tax);
     flows.taxes += tax;
 
     const due = loanPaymentDue(customer.loanLiabilities, settings.repayment);
     const interest = Math.min(customer.deposits, due.interest);
     const principal = Math.min(customer.deposits - interest, due.principal);
-    credit(customer, -(interest + principal));
-    customer.loanLiabilities -= principal;
-    bank.loanAssets -= principal;
+    const earned = collectLoanPayment(economy, customer, interest, principal);
+    for (const id of BANK_IDS) loanInterest[id] += earned[id];
     flows.loanInterest += interest;
     flows.principalRepaid += principal;
     flows.missedPayments += due.total - interest - principal;
@@ -317,6 +584,7 @@ export function stepMonth(
       events.push(event);
       flows.defaults += 1;
       flows.loanLosses += event.loss;
+      for (const id of BANK_IDS) flows.byBank[id].loanLosses += event.losses[id];
     }
 
     const takeHome = wage - tax - interest - principal;
@@ -324,31 +592,47 @@ export function stepMonth(
       customer.deposits,
       Math.max(0, Math.round((takeHome * (100 - settings.saving)) / 100)),
     );
-    transfer(customer, business, spending);
+    pay(economy, customer, business, spending);
     flows.consumption += spending;
   });
 
-  // 5. Interest between the bank and the Fed, on the balances the month opened with.
-  const reserveInterest = monthly(Math.max(0, start.bank.reserveBalance), fed.iorb);
-  const discountInterest = monthly(start.bank.discountWindowDebt, fed.iorb + DISCOUNT_SPREAD);
-  bank.reserveBalance += reserveInterest - discountInterest;
+  // 5. Interest between the banks and the Fed, and between the two banks, on the balances the
+  // month opened with.
+  const bankInterest = { A: 0, B: 0 };
+  let discountIncome = 0;
+  for (const bank of banks) {
+    const opening = bankOf(start, bank.id);
+    const onReserves = monthly(Math.max(0, opening.reserveBalance), fed.iorb);
+    const atWindow = monthly(opening.discountWindowDebt, fed.iorb + DISCOUNT_SPREAD);
+    const overnight =
+      monthly(opening.interbankLoans, fed.iorb + INTERBANK_SPREAD) -
+      monthly(opening.interbankDebt, fed.iorb + INTERBANK_SPREAD);
+    bank.reserveBalance += onReserves - atWindow + overnight;
+    bankInterest[bank.id] = onReserves - atWindow + overnight;
+    flows.reserveInterest += onReserves;
+    discountIncome += atWindow;
+  }
 
   // 6. The Treasury pays interest on T-bills: the policy rate to everyone but the Fed.
-  const bankBillInterest = monthly(start.bank.tBills * TBILL_VALUE, fed.iorb);
-  bank.reserveBalance += bankBillInterest;
+  for (const bank of banks) {
+    const onBills = monthly(bankOf(start, bank.id).tBills * TBILL_VALUE, fed.iorb);
+    bank.reserveBalance += onBills;
+    treasury.tga -= onBills;
+    bankInterest[bank.id] += onBills;
+    flows.billInterest += onBills;
+  }
   const fedBillInterest = monthly(start.fed.tBillAssets * TBILL_VALUE, FED_PORTFOLIO_YIELD);
-  treasury.tga -= bankBillInterest + fedBillInterest;
-  flows.billInterest += bankBillInterest + fedBillInterest;
+  treasury.tga -= fedBillInterest;
+  flows.billInterest += fedBillInterest;
   for (const holder of [...customers, dealer]) {
-    const interest = monthly(holder.tBills * TBILL_VALUE, fed.iorb);
-    fromTreasury(holder, interest);
-    flows.billInterest += interest;
+    const onBills = monthly(holder.tBills * TBILL_VALUE, fed.iorb);
+    fromTreasury(economy, holder, onBills);
+    flows.billInterest += onBills;
   }
 
   // 7. The Fed's profit repays its deferred asset first, then goes to the Treasury.
-  flows.reserveInterest = reserveInterest;
-  flows.fedIncome = fedBillInterest + discountInterest;
-  const profit = flows.fedIncome - reserveInterest;
+  flows.fedIncome = fedBillInterest + discountIncome;
+  const profit = flows.fedIncome - flows.reserveInterest;
   if (profit > 0) {
     const recovered = Math.min(fed.deferredAsset, profit);
     flows.remitted = profit - recovered;
@@ -359,14 +643,20 @@ export function stepMonth(
   }
   fed.deferredAsset += flows.deferredChange;
 
-  // 8. The bank spends part of its income with the business and keeps the rest as capital.
+  // 8. Each bank spends part of its income with the business and keeps the rest as capital.
   // Below the minimum leverage ratio it may pay nothing out.
-  flows.bankIncome = flows.loanInterest + reserveInterest + bankBillInterest - discountInterest;
-  bank.undistributedIncome += flows.bankIncome;
-  if (leverageRatioOf(bank) >= minLeverageRatio) {
-    flows.bankSpent = Math.max(0, Math.round((flows.bankIncome * settings.bankSpending) / 100));
-    credit(business, flows.bankSpent);
-    bank.undistributedIncome -= flows.bankSpent;
+  for (const bank of banks) {
+    const income = loanInterest[bank.id] + bankInterest[bank.id];
+    bank.undistributedIncome += income;
+    flows.bankIncome += income;
+    flows.byBank[bank.id].income = income;
+    if (leverageRatioOf(bank) < minLeverageRatio) continue;
+    const spent = Math.max(0, Math.round((income * settings.bankSpending) / 100));
+    credit(economy, business, spent);
+    moveReserves(economy, bank.id, business.bank, spent);
+    bank.undistributedIncome -= spent;
+    flows.bankSpent += spent;
+    flows.byBank[bank.id].spent = spent;
   }
 
   // 9. The government spends what makes the month's gap equal to the chosen deficit.
@@ -374,15 +664,16 @@ export function stepMonth(
     0,
     flows.taxes + flows.remitted - flows.billInterest + settings.deficit,
   );
-  fromTreasury(business, flows.governmentSpending);
+  fromTreasury(economy, business, flows.governmentSpending);
 
   // 10. A bank without enough capital left is closed and reopened.
-  if (isFailing(bank)) {
-    const event = resolveFailure(economy, settings.depositInsurance, minLeverageRatio);
+  for (const event of resolveFailures(economy, settings.depositInsurance, minLeverageRatio)) {
     events.push(event);
     flows.bankFailures += 1;
     flows.insurancePaid += event.insurancePaid;
     flows.depositorLosses += event.depositorLosses;
+    flows.loanLosses += event.interbankLosses;
+    flows.byBank[otherBank(event.bank)].loanLosses += event.interbankLosses;
   }
 
   // 11. T-bills are rolled over by their holders. Only the net change is traded: new
@@ -391,11 +682,12 @@ export function stepMonth(
   flows.billsIssued = issued.billsIssued;
   flows.billsIssuedToFed = issued.billsIssuedToFed;
   while (settings.deficit < 0 && treasury.tga >= TBILL_VALUE && treasury.tBillsOutstanding > 0) {
+    const bank = banks.find((b) => b.tBills > 0);
     const customer = customers.find((c) => c.tBills > 0);
     if (dealer.tBills > 0) {
       dealer.tBills -= 1;
-      fromTreasury(dealer, TBILL_VALUE);
-    } else if (bank.tBills > 0) {
+      fromTreasury(economy, dealer, TBILL_VALUE);
+    } else if (bank) {
       bank.tBills -= 1;
       bank.reserveBalance += TBILL_VALUE;
       treasury.tga -= TBILL_VALUE;
@@ -404,7 +696,7 @@ export function stepMonth(
       treasury.tga -= TBILL_VALUE;
     } else if (customer) {
       customer.tBills -= 1;
-      fromTreasury(customer, TBILL_VALUE);
+      fromTreasury(economy, customer, TBILL_VALUE);
     } else {
       break;
     }
@@ -412,7 +704,7 @@ export function stepMonth(
     flows.billsRetired += 1;
   }
 
-  // 12. New borrowing, as far as the leverage limit allows. Borrowers spend it at once.
+  // 12. New borrowing, as far as each bank's leverage limit allows. Borrowers spend it at once.
   // Nobody gets a new loan while behind on payments or out of work.
   customers.forEach((customer, index) => {
     if (customer.loanLiabilities === 0) return;
@@ -421,6 +713,7 @@ export function stepMonth(
       settings.newBorrowing,
     );
     if (amount === 0) return;
+    const bank = bankOf(economy, customer.bank);
     const ratioAfter = (bankEquityOf(bank) / (bankAssetsOf(bank) + amount)) * 100;
     if (customer.monthsBehind > 0 || outOfWork(index) || ratioAfter < minLeverageRatio) {
       flows.refusedLoans += amount;
@@ -428,17 +721,15 @@ export function stepMonth(
     }
     customer.loanLiabilities += amount;
     bank.loanAssets += amount;
-    credit(business, amount);
+    credit(economy, customer, amount);
+    pay(economy, customer, business, amount);
     flows.newLoans += amount;
   });
 
-  // 13. A reserve account cannot end the month overdrawn.
-  if (bank.reserveBalance < 0) {
-    flows.discountBorrowed = Math.ceil(-bank.reserveBalance / TBILL_VALUE) * TBILL_VALUE;
-    bank.reserveBalance += flows.discountBorrowed;
-    bank.discountWindowDebt += flows.discountBorrowed;
-    fed.discountWindowLoans += flows.discountBorrowed;
-  }
+  // 13. No reserve account ends the month overdrawn.
+  const borrowed = settleReserves(economy, minLeverageRatio);
+  flows.interbankBorrowed = borrowed.interbank;
+  flows.discountBorrowed = borrowed.discount;
 
   return { economy, flows, events };
 }

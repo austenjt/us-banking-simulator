@@ -5,6 +5,7 @@ import { BankBranch } from './bank-branch';
 describe('BankBranch', () => {
   const render = async () => {
     const fixture = TestBed.createComponent(BankBranch);
+    fixture.componentRef.setInput('bankId', 'A');
     fixture.autoDetectChanges();
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
@@ -16,8 +17,9 @@ describe('BankBranch', () => {
       )!;
     const amount = (label: string) => row(label).querySelector('.amount')!.textContent;
     const delta = (label: string) => row(label).querySelector('.delta')?.textContent ?? null;
-    const press = async (label: string) => {
-      Array.from(element.querySelectorAll('button'))
+    const press = async (label: string, group?: string) => {
+      const host = group ? element.querySelector(`[aria-label="${group}"]`)! : element;
+      Array.from(host.querySelectorAll('button'))
         .find((b) => b.textContent!.trim() === label)!
         .click();
       await fixture.whenStable();
@@ -29,22 +31,22 @@ describe('BankBranch', () => {
   it('shows a balance sheet whose two sides match', async () => {
     const { amount } = await render();
 
-    expect(amount('Total assets')).toBe('$120,000');
-    expect(amount('Total')).toBe('$120,000');
+    expect(amount('Total assets')).toBe('$67,000');
+    expect(amount('Total')).toBe('$67,000');
   });
 
   it('shows how much each changed row moved', async () => {
     const { amount, delta, press } = await render();
     expect(delta('Reserves at Fed')).toBeNull();
 
-    await press('Borrow $1,000');
+    await press('Borrow $1,000', 'Discount window');
 
-    expect(amount('Reserves at Fed')).toBe('$31,000');
+    expect(amount('Reserves at Fed')).toBe('$13,000');
     expect(delta('Reserves at Fed')).toBe('+$1,000');
     expect(delta('Discount window debt')).toBe('+$1,000');
     expect(delta('Deposits')).toBeNull();
 
-    await press('Repay $1,000');
+    await press('Repay $1,000', 'Discount window');
 
     expect(delta('Reserves at Fed')).toBe('−$1,000');
   });
@@ -56,11 +58,26 @@ describe('BankBranch', () => {
 
     await press('Buy T-bill');
 
-    expect(amount('T-bills (11)')).toBe('$11,000');
+    expect(amount('T-bills (6)')).toBe('$6,000');
 
     await press('Sell T-bill');
 
-    expect(sim.bank().tBills).toBe(10);
+    expect(sim.bank('A').tBills).toBe(5);
+  });
+
+  it('borrows overnight from the other bank and sells it loans', async () => {
+    const { amount, press } = await render();
+
+    await press('Borrow $1,000', 'Overnight loans from Bank B');
+
+    expect(amount('Owed to Bank B')).toBe('$1,000');
+    expect(amount('Total assets')).toBe(amount('Total'));
+
+    await press('Repay $1,000', 'Overnight loans from Bank B');
+    await press('Sell $5,000 of loans');
+
+    expect(amount('Loans')).toBe('$45,000');
+    expect(amount('Reserves at Fed')).toBe('$17,000');
   });
 
   it('shows the income the bank retains and lets it spend it', async () => {
@@ -69,8 +86,8 @@ describe('BankBranch', () => {
     sim.step(1);
     await fixture.whenStable();
 
-    expect(amount('Earned, last 12 months')).toBe('$531');
-    expect(amount('Retained earnings')).toBe('$531');
+    expect(amount('Earned, last 12 months')).toBe('$305');
+    expect(amount('Retained earnings')).toBe('$305');
 
     await press('Spend income at business');
 
@@ -84,9 +101,21 @@ describe('BankBranch', () => {
     await fixture.whenStable();
 
     expect(amount('Foreclosed property')).toBe('$35,000');
-    expect(amount('T-bills (10)')).toBe('$10,000');
+    expect(amount('T-bills (5)')).toBe('$5,000');
     expect(amount('Total assets')).toBe(amount('Total'));
     expect(element.querySelector('.failed')!.textContent).toContain('failed once');
+  });
+
+  it('does not round a ratio up to a minimum it falls short of', async () => {
+    const { fixture, element, sim } = await render();
+    // $7,000 of equity on $87,510 of assets is 7.999%.
+    sim.banks.update(([a, b]) => [
+      { ...a, reserveBalance: a.reserveBalance + 20510, depositLiabilities: 80510 },
+      b,
+    ]);
+    await fixture.whenStable();
+
+    expect(element.querySelector('ui-policy-card strong')!.textContent).toBe('7.9%');
   });
 
   it('warns when the leverage ratio is below the minimum', async () => {

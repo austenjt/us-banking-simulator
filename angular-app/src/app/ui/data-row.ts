@@ -41,6 +41,7 @@ import { ValueFormat, formatValue } from './format';
       align-items: baseline;
       gap: var(--ui-space-2);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     .amount {

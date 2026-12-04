@@ -5,13 +5,19 @@ export interface FedState {
   iorb: number;                 // Interest on Reserve Balances (policy rate %)
 }
 
+/** The two commercial banks. */
+export type BankId = 'A' | 'B';
+
 export interface BankState {
+  id: BankId;
   reserveBalance: number;       // Assets: account at the Fed
-  loanAssets: number;           // Assets: loans outstanding to customers
+  loanAssets: number;           // Assets: loans to customers, including any bought from the other bank
   tBills: number;               // Assets: T-Bills held (count)
+  interbankLoans: number;       // Assets: lent overnight to the other bank
   foreclosedProperty: number;   // Assets: homes taken from borrowers who defaulted
   depositLiabilities: number;   // Liabilities: owed to customers, the business and the dealer
   discountWindowDebt: number;   // Liabilities: owed to Fed (discount window)
+  interbankDebt: number;        // Liabilities: borrowed overnight from the other bank
   paidInCapital: number;        // Part of equity: what the owners put in
   undistributedIncome: number;  // Part of equity: income kept, less loan losses
   failures: number;             // Times the bank has failed and been reopened
@@ -21,22 +27,26 @@ export interface BankState {
 export type TaxParty = number | 'business';
 
 /** Anyone who can hold a T-Bill; a number is a customer id. */
-export type TBillHolder = number | 'bank' | 'dealer' | 'fed';
+export type TBillHolder = number | BankId | 'dealer' | 'fed';
 
-export interface CustomerState {
-  id: number;
+/** A deposit held at one of the banks. */
+export interface Account {
+  bank: BankId;
   deposits: number;
+}
+
+export interface CustomerState extends Account {
+  id: number;
   cash: number;
   loanLiabilities: number;
+  loanSold: number;             // the part of the loan that the other bank now owns
   properties: number;
   tBills: number;
   monthsBehind: number;         // consecutive months with a loan payment missed
   barredMonths: number;         // months until a new mortgage after a foreclosure
 }
 
-export interface BusinessState {
-  deposits: number;             // Assets: deposit at the bank, used to pay wages
-}
+export interface BusinessState extends Account {}
 
 export interface TreasuryState {
   tBillsOutstanding: number;   // Liabilities: T-Bills sold and not yet redeemed (count)
@@ -44,15 +54,14 @@ export interface TreasuryState {
   tga: number;                 // Assets: Treasury General Account balance at Fed
 }
 
-export interface PrimaryDealerState {
+export interface PrimaryDealerState extends Account {
   tBills: number;              // T-Bills in inventory (count)
-  deposits: number;            // Assets: deposit at the bank
 }
 
 /** Every balance sheet in the simulation. */
 export interface Economy {
   fed: FedState;
-  bank: BankState;
+  banks: BankState[];           // Bank A, then Bank B
   customers: CustomerState[];
   business: BusinessState;
   treasury: TreasuryState;
@@ -82,8 +91,9 @@ export interface MonthFlows {
   missedPayments: number;
   newLoans: number;
   refusedLoans: number;
-  bankIncome: number;       // interest the bank earned, less interest it paid
+  bankIncome: number;       // interest the banks earned, less interest they paid
   bankSpent: number;
+  byBank: Record<BankId, BankFlows>;
   fedIncome: number;        // interest the Fed received
   reserveInterest: number;  // interest the Fed paid on reserves
   remitted: number;         // Fed profit sent to the Treasury
@@ -93,12 +103,20 @@ export interface MonthFlows {
   billsIssued: number;      // count
   billsIssuedToFed: number; // count, included in billsIssued
   billsRetired: number;     // count
-  discountBorrowed: number; // borrowed automatically to cover a reserve shortfall
+  discountBorrowed: number; // new borrowing at the discount window to cover reserves
+  interbankBorrowed: number; // new overnight borrowing from the other bank
   defaults: number;         // count
-  loanLosses: number;       // written off by the bank, after the value of the homes
+  loanLosses: number;       // written off on loans, after the value of the homes
   bankFailures: number;     // count
   insurancePaid: number;    // paid by the government to reopen a failed bank
   depositorLosses: number;  // deposits wiped out when the bank failed
+}
+
+/** The part of a month's flows that belongs to one bank. */
+export interface BankFlows {
+  income: number;
+  spent: number;
+  loanLosses: number;       // on mortgages, and on overnight loans to a bank that failed
 }
 
 /** Something that happened during a month and deserves its own line in the ledger. */
@@ -108,16 +126,26 @@ export interface DefaultEvent {
   type: 'default';
   customerId: number;
   loan: number;       // debt cancelled
-  homeValue: number;  // what the bank got for it, as foreclosed property
-  loss: number;       // the rest, which comes out of the bank's equity
+  homeValue: number;  // what the owners of the loan got for it, as foreclosed property
+  loss: number;       // the rest, which comes out of their equity
+  losses: Record<BankId, number>; // each bank's part of that loss
 }
 
 export interface FailureEvent {
   type: 'failure';
+  bank: BankId;
+  interbankLosses: number; // lost by the other bank on its overnight loan
   insured: boolean;
   insurancePaid: number;
   depositorLosses: number;
   equity: number;     // of the reopened bank
+}
+
+/** What a bank had to borrow to keep its reserve account from being overdrawn. */
+export interface Funding {
+  bank: BankId;
+  interbank: number;  // overnight, from the other bank
+  discount: number;   // from the Fed's discount window
 }
 
 /** The headline totals at the end of a month. */

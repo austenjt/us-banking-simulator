@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { SimulationService } from '../../services/simulation.service';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { SimulationService, bankName } from '../../services/simulation.service';
 import { ActionButton } from '../../ui/action-button';
 import { DataRow } from '../../ui/data-row';
 import { LedgerPanel } from '../../ui/ledger-panel';
@@ -13,4 +13,5 @@ import { LedgerPanel } from '../../ui/ledger-panel';
 })
 export class Business {
   protected sim = inject(SimulationService);
+  protected readonly bank = computed(() => bankName(this.sim.business().bank));
 }

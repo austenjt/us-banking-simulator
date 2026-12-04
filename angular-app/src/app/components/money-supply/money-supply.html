@@ -9,6 +9,7 @@
 
 <ui-ledger-panel heading="Reserve system">
   <ui-data-row label="Reserves at the Fed" [value]="sim.fedReserveBalances()" />
+  <ui-data-row label="Lent between banks overnight" [value]="lentOvernight()" />
   <ui-data-row label="Monetary base (M0)" [value]="sim.monetaryBase()" [total]="true" />
 </ui-ledger-panel>
 

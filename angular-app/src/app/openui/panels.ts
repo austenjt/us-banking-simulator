@@ -8,6 +8,7 @@ import { PrimaryDealer } from '../components/primary-dealer/primary-dealer';
 import { Timeline } from '../components/timeline/timeline';
 import { TransactionLog } from '../components/transaction-log/transaction-log';
 import { Treasury } from '../components/treasury/treasury';
+import { BankId } from '../models/simulation.models';
 
 /**
  * The renderer sets these three inputs on every component it creates. The adapters
@@ -39,10 +40,10 @@ export class BusinessPanel extends OpenUiAdapter {}
 @Component({
   selector: 'app-openui-bank-panel',
   imports: [BankBranch],
-  template: '<app-bank-branch />',
+  template: '@if (props) {<app-bank-branch [bankId]="props.bankId" />}',
   changeDetection: ChangeDetectionStrategy.Eager,
 })
-export class BankPanel extends OpenUiAdapter {}
+export class BankPanel extends OpenUiAdapter<{ bankId: BankId }> {}
 
 @Component({
   selector: 'app-openui-dealer-panel',

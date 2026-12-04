@@ -1,44 +1,42 @@
-<h3>Bank Branch</h3>
-<p class="role">Lends by creating deposits, limited by its capital.</p>
+<h3>{{ name() }}</h3>
+<p class="role">Banks {{ depositors() }}. Lends by creating deposits, limited by its capital.</p>
 
 <ui-ledger-panel heading="Assets">
-  <ui-data-row label="Reserves at Fed" [value]="sim.bank().reserveBalance" />
-  <ui-data-row label="Loans" [value]="sim.bank().loanAssets" />
-  <ui-data-row [label]="'T-bills (' + sim.bank().tBills + ')'" [value]="tBillValue()" />
-  <ui-data-row label="Foreclosed property" [value]="sim.bank().foreclosedProperty" />
-  <ui-data-row label="Total assets" [value]="sim.bankTotalAssets()" [total]="true" />
+  <ui-data-row label="Reserves at Fed" [value]="bank().reserveBalance" />
+  <ui-data-row label="Loans" [value]="bank().loanAssets" />
+  <ui-data-row [label]="'T-bills (' + bank().tBills + ')'" [value]="tBillValue()" />
+  <ui-data-row [label]="'Lent to ' + other()" [value]="bank().interbankLoans" />
+  <ui-data-row label="Foreclosed property" [value]="bank().foreclosedProperty" />
+  <ui-data-row label="Total assets" [value]="totalAssets()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities and equity">
-  <ui-data-row label="Deposits" [value]="sim.bank().depositLiabilities" />
-  <ui-data-row label="Discount window debt" [value]="sim.bank().discountWindowDebt" />
-  <ui-data-row label="Equity (capital)" [value]="sim.bankEquity()" />
+  <ui-data-row label="Deposits" [value]="bank().depositLiabilities" />
+  <ui-data-row [label]="'Owed to ' + other()" [value]="bank().interbankDebt" />
+  <ui-data-row label="Discount window debt" [value]="bank().discountWindowDebt" />
+  <ui-data-row label="Equity (capital)" [value]="equity()" />
   <ui-data-row label="Total" [value]="liabilitiesAndEquity()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Income">
-  <ui-data-row label="Earned, last 12 months" [value]="sim.lastYear().bankIncome" />
-  <ui-data-row label="Spent, last 12 months" [value]="sim.lastYear().bankSpent" />
-  <ui-data-row label="Loan losses, last 12 months" [value]="sim.lastYear().loanLosses" />
-  <ui-data-row label="Retained earnings" [value]="sim.bank().undistributedIncome" />
+  <ui-data-row label="Earned, last 12 months" [value]="year().income" />
+  <ui-data-row label="Spent, last 12 months" [value]="year().spent" />
+  <ui-data-row label="Loan losses, last 12 months" [value]="year().loanLosses" />
+  <ui-data-row label="Retained earnings" [value]="bank().undistributedIncome" />
 </ui-ledger-panel>
 
-<div class="actions stacked" role="group" aria-label="Bank spending">
+<div class="actions stacked" role="group" [attr.aria-label]="name() + ' spending'">
   <ui-action-button
     label="Spend income at business"
     hint="Wages, rent and dividends put the money back into circulation"
-    [disabled]="sim.bank().undistributedIncome <= 0"
-    (pressed)="sim.payOutBankIncome()"
+    [disabled]="bank().undistributedIncome <= 0"
+    (pressed)="sim.payOutBankIncome(bankId())"
   />
 </div>
 
-<ui-policy-card
-  label="Leverage ratio"
-  [figure]="sim.bankCapitalRatio().toFixed(1) + '%'"
-  [warning]="belowMinimum()"
->
+<ui-policy-card label="Leverage ratio" [figure]="ratioText()" [warning]="belowMinimum()">
   <div class="gauge" aria-hidden="true">
-    <div class="gauge-fill" [style.width.%]="gaugePosition(sim.bankCapitalRatio())"></div>
+    <div class="gauge-fill" [style.width.%]="gaugePosition(ratio())"></div>
     <div class="gauge-minimum" [style.left.%]="gaugePosition(sim.minCapitalRatio())"></div>
   </div>
   <div class="gauge-note">
@@ -48,22 +46,48 @@
       Minimum {{ sim.minCapitalRatio() }}%
     }
   </div>
-  @if (sim.bank().failures > 0) {
+  @if (bank().failures > 0) {
     <p class="failed">
-      This bank has failed {{ sim.bank().failures === 1 ? 'once' : sim.bank().failures + ' times' }}
-      and was reopened with new capital.
+      This bank has failed {{ bank().failures === 1 ? 'once' : bank().failures + ' times' }} and was
+      reopened with new capital.
     </p>
   }
 </ui-policy-card>
 
+<div class="actions" role="group" [attr.aria-label]="'Overnight loans from ' + other()">
+  <span class="actions-heading">
+    Overnight from {{ other() }}, {{ sim.overnightRate().toFixed(2) }}%
+  </span>
+  <ui-action-button label="Borrow $1,000" (pressed)="sim.bankBorrowOvernight(bankId())" />
+  <ui-action-button
+    label="Repay $1,000"
+    [disabled]="bank().interbankDebt === 0"
+    (pressed)="sim.bankRepayOvernight(bankId())"
+  />
+</div>
+
 <div class="actions" role="group" aria-label="Discount window">
-  <span class="actions-heading">Discount window</span>
-  <ui-action-button label="Borrow $1,000" (pressed)="sim.bankBorrowFromFed()" />
-  <ui-action-button label="Repay $1,000" (pressed)="sim.bankRepayFed()" />
+  <span class="actions-heading">Fed discount window</span>
+  <ui-action-button label="Borrow $1,000" (pressed)="sim.bankBorrowFromFed(bankId())" />
+  <ui-action-button
+    label="Repay $1,000"
+    [disabled]="bank().discountWindowDebt === 0"
+    (pressed)="sim.bankRepayFed(bankId())"
+  />
+</div>
+
+<div class="actions stacked" role="group" aria-label="Sell loans">
+  <span class="actions-heading">Raise reserves</span>
+  <ui-action-button
+    [label]="'Sell ' + loanSale + ' of loans'"
+    [hint]="other() + ' pays reserves at face value and gets that share of the payments'"
+    [disabled]="bank().loanAssets === 0"
+    (pressed)="sim.bankSellLoans(bankId())"
+  />
 </div>
 
 <div class="actions" role="group" aria-label="Trade with primary dealer">
   <span class="actions-heading">Trade with primary dealer</span>
-  <ui-action-button label="Buy T-bill" (pressed)="sim.bankBuyTBillFromDealer()" />
-  <ui-action-button label="Sell T-bill" (pressed)="sim.bankSellTBillToDealer()" />
+  <ui-action-button label="Buy T-bill" (pressed)="sim.bankBuyTBillFromDealer(bankId())" />
+  <ui-action-button label="Sell T-bill" (pressed)="sim.bankSellTBillToDealer(bankId())" />
 </div>

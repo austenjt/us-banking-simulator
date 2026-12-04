@@ -1,4 +1,5 @@
 <h3>Customer {{ customerId() }}</h3>
+<p class="role">Banks at {{ bank() }}.</p>
 
 <ui-ledger-panel heading="Assets">
   <ui-data-row label="Deposits" [value]="customer().deposits" />
@@ -14,6 +15,9 @@
 <p class="payment">
   @if (customer().loanLiabilities > 0) {
     Fixed {{ rate }}% a year. Due next month: {{ payment() }}.
+    @if (customer().loanSold > 0) {
+      {{ otherBankName() }} bought {{ sold() }} of this loan and gets that share of the payments.
+    }
   } @else {
     No loan to repay.
   }

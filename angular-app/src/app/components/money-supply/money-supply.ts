@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { SimulationService } from '../../services/simulation.service';
 import { DataRow } from '../../ui/data-row';
 import { LedgerPanel } from '../../ui/ledger-panel';
@@ -12,4 +12,7 @@ import { LedgerPanel } from '../../ui/ledger-panel';
 })
 export class MoneySupply {
   protected sim = inject(SimulationService);
+  protected readonly lentOvernight = computed(() =>
+    this.sim.banks().reduce((sum, bank) => sum + bank.interbankLoans, 0),
+  );
 }

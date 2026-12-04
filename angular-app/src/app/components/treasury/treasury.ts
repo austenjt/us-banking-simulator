@@ -25,7 +25,8 @@ export class Treasury {
   protected readonly holders: { id: TBillHolder; label: string }[] = [
     { id: 1, label: "Customer 1's" },
     { id: 2, label: "Customer 2's" },
-    { id: 'bank', label: "Bank's" },
+    { id: 'A', label: "Bank A's" },
+    { id: 'B', label: "Bank B's" },
     { id: 'dealer', label: "Dealer's" },
     { id: 'fed', label: "Fed's" },
   ];

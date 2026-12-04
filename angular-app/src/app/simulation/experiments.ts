@@ -16,9 +16,11 @@ export const EXPERIMENTS: readonly Experiment[] = [
     id: 'typical',
     name: 'Typical economy',
     watch:
-      'Borrowing runs ahead of repayment, the government runs a deficit and the bank keeps some ' +
-      'income. Total debt climbs, and money climbs with it, but more slowly. Once the dealer has ' +
-      'no money left for new T-bills, the Fed ends up holding them.',
+      'Borrowing runs ahead of repayment, the government runs a deficit and the banks keep some ' +
+      'income. Total debt climbs, and money climbs with it, but more slowly. The dealer pays for ' +
+      'new T-bills from Bank B and the government spends at Bank A, so in its fourth year Bank B ' +
+      'runs out of reserves and borrows them back overnight. Once the dealer has no money left, ' +
+      'the Fed ends up holding the new bills.',
     settings: {
       ...USUAL,
       newBorrowing: 8,
@@ -51,8 +53,8 @@ export const EXPERIMENTS: readonly Experiment[] = [
     watch:
       'Nobody takes a new loan and mortgages are paid down fast. Private debt falls, but money ' +
       'falls with it: wages shrink, payments are missed and after seven years a borrower loses ' +
-      'their home. Tax revenue shrinks until it no longer covers the interest on government debt, ' +
-      'which then grows.',
+      'their home. In the third year Bank A runs short of reserves and borrows from Bank B. Tax ' +
+      'revenue shrinks until it no longer covers the interest on government debt, which then grows.',
     settings: {
       ...USUAL,
       newBorrowing: 0,
@@ -65,12 +67,13 @@ export const EXPERIMENTS: readonly Experiment[] = [
   },
   {
     id: 'hoard',
-    name: 'Bank keeps its income',
+    name: 'Banks keep their income',
     watch:
-      'The bank spends none of the interest it earns. Money drains into bank equity, wages shrink ' +
-      'and after about ten years both borrowers default; the bank has kept enough to absorb it. ' +
-      'Then set new borrowing to 13% and go back to month 0: money holds up, but only because ' +
-      'debt more than doubles in ten years.',
+      'The banks spend none of the interest they earn. Money drains into bank equity, wages shrink ' +
+      'and after about ten years both borrowers default; the banks have kept enough to absorb it. ' +
+      'Set new borrowing to 13% and go back to month 0: money holds up, but only because debt more ' +
+      'than doubles in ten years. Or value foreclosed homes at 0%: Bank A fails, and Bank B loses ' +
+      'what it had lent it overnight.',
     settings: {
       ...USUAL,
       newBorrowing: 5,
@@ -136,11 +139,11 @@ export const EXPERIMENTS: readonly Experiment[] = [
     name: 'A borrower loses their job',
     watch:
       'Customer 1 earns nothing, lives on savings, then misses payments. After six months behind, ' +
-      'the bank takes the home and cancels the loan. The loss is more than its capital, so it ' +
+      'Bank A takes the home and cancels the loan. The loss is more than its capital, so it ' +
       'fails: deposit insurance makes depositors whole and the government borrows to pay. Money ' +
       'still drops, as savers buy the new T-bills. Go back to month 0 and untick deposit ' +
-      'insurance to see who pays instead, or value homes at 80% and watch the bank survive but ' +
-      'stop lending while it rebuilds capital.',
+      'insurance to see who pays instead, or value homes at 90% and watch Bank A survive but ' +
+      'keep all its income while it rebuilds capital.',
     settings: {
       ...USUAL,
       jobLoss: true,

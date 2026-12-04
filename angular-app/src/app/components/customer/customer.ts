@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { SimulationService } from '../../services/simulation.service';
-import { MONTHS_TO_FORECLOSURE, MORTGAGE_RATE } from '../../simulation/engine';
+import { SimulationService, bankName } from '../../services/simulation.service';
+import { MONTHS_TO_FORECLOSURE, MORTGAGE_RATE, otherBank } from '../../simulation/engine';
 import { ActionButton } from '../../ui/action-button';
 import { DataRow } from '../../ui/data-row';
 import { formatValue } from '../../ui/format';
@@ -23,6 +23,10 @@ export class Customer {
   protected readonly customer = computed(
     () => this.sim.customers().find((c) => c.id === this.customerId())!,
   );
+
+  protected readonly bank = computed(() => bankName(this.customer().bank));
+  protected readonly otherBankName = computed(() => bankName(otherBank(this.customer().bank)));
+  protected readonly sold = computed(() => formatValue(this.customer().loanSold, 'money'));
 
   /** The cost of next month's loan payment, as text. */
   protected readonly payment = computed(() =>

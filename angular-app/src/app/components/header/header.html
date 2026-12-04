@@ -18,7 +18,7 @@
         [value]="sim.minCapitalRatio()"
         [disabled]="sim.constraintLocked()"
         (change)="onCapitalRatioChange($event)"
-        title="Minimum equity/assets the bank must keep when it lends or buys T-bills. Reserve requirements were eliminated in March 2020; lending is constrained by capital. 8% is the US Community Bank Leverage Ratio."
+        title="Minimum equity/assets each bank must keep when it lends or buys T-bills. Reserve requirements were eliminated in March 2020; lending is constrained by capital. 8% is the US Community Bank Leverage Ratio."
       />
       <span class="note" id="capitalRatioNote">
         {{

@@ -2,7 +2,7 @@
 <p class="role">
   Bids at Treasury auctions and trades with the Federal Reserve in open market operations. Others
   can buy at auction too, as TreasuryDirect shows. The dealer is not a bank: its money is a deposit
-  at the bank.
+  at {{ bank() }}.
 </p>
 
 <ui-ledger-panel heading="Assets">
@@ -10,7 +10,7 @@
     [label]="'T-bills (' + sim.primaryDealer().tBills + ')'"
     [value]="sim.primaryDealer().tBills * 1000"
   />
-  <ui-data-row label="Deposits at the bank" [value]="sim.primaryDealer().deposits" />
+  <ui-data-row [label]="'Deposits at ' + bank()" [value]="sim.primaryDealer().deposits" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Treasury auction">
@@ -24,8 +24,14 @@
   <ui-action-button label="Buy from Fed (drains reserves)" (pressed)="sim.fedSellTBillToDealer()" />
 </div>
 
-<div class="actions" role="group" aria-label="Commercial bank">
-  <span class="actions-heading">Commercial bank</span>
-  <ui-action-button label="Sell to bank" (pressed)="sim.bankBuyTBillFromDealer()" />
-  <ui-action-button label="Buy from bank" (pressed)="sim.bankSellTBillToDealer()" />
+<div class="actions" role="group" [attr.aria-label]="bank()">
+  <span class="actions-heading">{{ bank() }}</span>
+  <ui-action-button
+    label="Sell to bank"
+    (pressed)="sim.bankBuyTBillFromDealer(sim.primaryDealer().bank)"
+  />
+  <ui-action-button
+    label="Buy from bank"
+    (pressed)="sim.bankSellTBillToDealer(sim.primaryDealer().bank)"
+  />
 </div>

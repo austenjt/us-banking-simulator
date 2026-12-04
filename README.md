@@ -44,24 +44,32 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   repayment, saving, bank spending and the government deficit
 - The Federal Reserve's rate on reserves (default 3.90%) can be changed at any time. The Fed's own
   holdings keep paying 3.90%, so a higher rate leaves it with losses, booked as a deferred asset
-- The bank, the Fed and the Treasury show what they earned and spent over the last twelve months
-- Borrowers default: six months behind (or a click) and the bank forecloses, cancelling the debt,
+- Two banks: Customer 1 and the business bank at Bank A, Customer 2 and the primary dealer at
+  Bank B. Paychecks, purchases, taxes and T-bill trades move reserves between them
+- A bank short of reserves borrows them overnight from the other, at 0.05 above the rate on
+  reserves, or from the Fed's discount window, at 0.10 above it. The other bank only lends to a
+  borrower with enough capital. Overnight loans can also be made and repaid by hand
+- A bank can sell loans to the other for reserves, at face value. The borrower's bank goes on
+  collecting the payments and passes on the buyer's share
+- The banks, the Fed and the Treasury show what they earned and spent over the last twelve months
+- Borrowers default: six months behind (or a click) and the lender forecloses, cancelling the debt,
   keeping the home and taking the rest as a loss. A foreclosed borrower gets no mortgage for seven
   years
-- A bank with equity of 2% of its assets or less fails and is reopened. With deposit insurance the
-  government pays, sparing deposits up to $250,000; without it, depositors take the loss
+- A bank with equity of 2% of its assets or less fails and is reopened. What it owed the other bank
+  overnight is lost first, which can bring that bank down too. With deposit insurance the government
+  then pays, sparing deposits up to $250,000; without it, that bank's depositors take the loss
 - The opening balance sheets balance, and every opening dollar traces back to a debt: $80,000 of
-  mortgages and $40,000 of T-bills, of which the Fed holds $30,000 against the bank's reserves
+  mortgages and $40,000 of T-bills, of which the Fed holds $30,000 against the banks' reserves
 - A business pays the customers' wages and earns the money back when they shop there
 - Customers pay their mortgages (fixed at 6%) each month and can prepay: principal destroys money,
   and interest stays out of circulation until the bank spends it
 - Customers and the business pay taxes, and the Treasury spends on any of them
 - T-bills cannot be redeemed early. As months pass they are rolled over, and only net new sales or
   retirements change hands; one can also be matured by hand on the Treasury card
-- The primary dealer is a depositor at the bank, so its trades with the bank or the Fed create or
+- The primary dealer is a depositor, not a bank, so its trades with a bank or the Fed create or
   destroy deposits
-- The bank is limited by a leverage ratio (equity / total assets, minimum 8% by default) and starts
-  at 10%
+- Each bank is limited by a leverage ratio (equity / total assets, minimum 8% by default). Bank A
+  starts at 10.4% and Bank B at 9.4%
 - A Reset button restores the opening balances
 - Shared balance sheet components that show how much each value changed
 - Responsive layout, from desktop to mobile
@@ -86,10 +94,17 @@ monthly rules are in [`engine.ts`](angular-app/src/app/simulation/engine.ts).
 
 Known issues:
 
-1. Foreclosed homes stay on the bank's books; they are never sold, rented or revalued
+1. Foreclosed homes stay on a bank's books; they are never sold, rented or revalued. Late in the
+   "Banks keep their income" experiment, Bank A, funding unsold homes with borrowed reserves, loses
+   money until it fails again and again
 2. No prices, inflation or growth in output, so every amount is nominal
-3. There is one bank, so payments between customers never move reserves, and there are no bank runs
-4. T-bills have no term or discount: they pay interest monthly and are rolled over
-5. Deposit insurance is paid by the government borrowing, and reopens the bank with 8% capital or
+3. Depositors cannot move to the other bank, so there are no bank runs
+4. Overnight loans are settled once a month, and banks keep no reserve buffer. The overnight rate
+   is set just above the rate on reserves. In the real federal funds market most lending is by
+   non-banks that cannot earn interest on reserves, so the rate can sit slightly below it
+5. Each bank has one mortgage borrower, so a single default can take its whole capital. Real banks
+   are limited in what they may lend to one borrower
+6. T-bills have no term or discount: they pay interest monthly and are rolled over
+7. Deposit insurance is paid by the government borrowing, and reopens the bank with 8% capital or
    so. The real FDIC fund is built from premiums on banks, with a credit line at the Treasury, and
    usually sells a failed bank to another one

@@ -29,8 +29,8 @@ describe('BankBranch', () => {
   it('shows a balance sheet whose two sides match', async () => {
     const { amount } = await render();
 
-    expect(amount('Total assets')).toBe('$50,000');
-    expect(amount('Total')).toBe('$50,000');
+    expect(amount('Total assets')).toBe('$80,000');
+    expect(amount('Total')).toBe('$80,000');
   });
 
   it('shows how much each changed row moved', async () => {
@@ -39,10 +39,10 @@ describe('BankBranch', () => {
 
     await press('Borrow $1,000');
 
-    expect(amount('Reserves at Fed')).toBe('$51,000');
+    expect(amount('Reserves at Fed')).toBe('$81,000');
     expect(delta('Reserves at Fed')).toBe('+$1,000');
     expect(delta('Discount window debt')).toBe('+$1,000');
-    expect(delta('Customer deposits')).toBeNull();
+    expect(delta('Deposits')).toBeNull();
 
     await press('Repay $1,000');
 
@@ -63,7 +63,7 @@ describe('BankBranch', () => {
     expect(sim.bank().tBills).toBe(0);
   });
 
-  it('warns when the capital ratio is below the minimum', async () => {
+  it('warns when the leverage ratio is below the minimum', async () => {
     const { fixture, element, sim } = await render();
     const card = element.querySelector('ui-policy-card')!;
     expect(card.classList).not.toContain('warning');

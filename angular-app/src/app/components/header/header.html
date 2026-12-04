@@ -1,13 +1,13 @@
 <header class="header">
   <div>
     <h1>Banking Simulation</h1>
-    <p class="subtitle">Board of Governors, Federal Reserve System</p>
+    <p class="subtitle">An educational simulation of the US banking system</p>
     <p class="tagline">It's been a simulation all along.</p>
   </div>
 
   <div class="controls">
     <div class="control">
-      <label for="capitalRatio">Minimum capital ratio (%)</label>
+      <label for="capitalRatio">Minimum leverage ratio (%)</label>
       <input
         type="number"
         id="capitalRatio"
@@ -18,7 +18,7 @@
         [value]="sim.minCapitalRatio()"
         [disabled]="sim.constraintLocked()"
         (change)="onCapitalRatioChange($event)"
-        title="Minimum equity/assets ratio required before the bank can lend. Reserve requirements were eliminated March 2020; modern lending is constrained by Basel III capital ratios."
+        title="Minimum equity/assets the bank must keep when it lends or buys T-bills. Reserve requirements were eliminated in March 2020; lending is constrained by capital. 8% is the US Community Bank Leverage Ratio."
       />
       <span class="note" id="capitalRatioNote">
         {{
@@ -30,6 +30,11 @@
       <span>Interest on reserves</span>
       <strong>{{ sim.fed().iorb.toFixed(2) }}%</strong>
       <span class="note">Set on the Federal Reserve card</span>
+    </div>
+    <div class="control">
+      <span>Start over</span>
+      <button type="button" class="reset" (click)="sim.reset()">Reset</button>
+      <span class="note">Restores opening balances</span>
     </div>
   </div>
 </header>

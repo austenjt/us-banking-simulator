@@ -6,7 +6,6 @@
 
 <ui-ledger-panel heading="Assets">
   <ui-data-row label="Treasury General Account" [value]="sim.treasury().tga" />
-  <ui-data-row label="Unsold T-bills" format="count" [value]="sim.treasury().tBillsInventory" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities">
@@ -14,6 +13,10 @@
     [label]="'T-bills issued (' + sim.treasury().tBillsOutstanding + ')'"
     [value]="sim.nationalDebt()"
   />
+</ui-ledger-panel>
+
+<ui-ledger-panel heading="Awaiting auction (not yet debt)">
+  <ui-data-row label="Unsold T-bills" format="count" [value]="sim.treasury().tBillsInventory" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Operations">

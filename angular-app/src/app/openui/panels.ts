@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, Directive, Input } from '@angular/core';
 import { BankBranch } from '../components/bank-branch/bank-branch';
+import { Business } from '../components/business/business';
 import { Customer } from '../components/customer/customer';
 import { FederalReserve } from '../components/federal-reserve/federal-reserve';
 import { MoneySupply } from '../components/money-supply/money-supply';
@@ -25,6 +26,14 @@ export abstract class OpenUiAdapter<P = object> {
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class CustomerPanel extends OpenUiAdapter<{ customerId: number }> {}
+
+@Component({
+  selector: 'app-openui-business-panel',
+  imports: [Business],
+  template: '<app-business />',
+  changeDetection: ChangeDetectionStrategy.Eager,
+})
+export class BusinessPanel extends OpenUiAdapter {}
 
 @Component({
   selector: 'app-openui-bank-panel',

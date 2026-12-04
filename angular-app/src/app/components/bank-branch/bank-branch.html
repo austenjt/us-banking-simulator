@@ -9,14 +9,14 @@
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities and equity">
-  <ui-data-row label="Customer deposits" [value]="sim.bank().depositLiabilities" />
+  <ui-data-row label="Deposits" [value]="sim.bank().depositLiabilities" />
   <ui-data-row label="Discount window debt" [value]="sim.bank().discountWindowDebt" />
   <ui-data-row label="Equity (capital)" [value]="sim.bankEquity()" />
   <ui-data-row label="Total" [value]="liabilitiesAndEquity()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-policy-card
-  label="Capital ratio"
+  label="Leverage ratio"
   [figure]="sim.bankCapitalRatio().toFixed(1) + '%'"
   [warning]="belowMinimum()"
 >

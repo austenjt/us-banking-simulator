@@ -1,0 +1,9 @@
+<h3>Business</h3>
+<p class="role">
+  Pays both customers and sells to them. Paychecks and purchases move deposits between accounts; no
+  money is created.
+</p>
+
+<ui-ledger-panel heading="Assets">
+  <ui-data-row label="Deposits" [value]="sim.business().deposits" />
+</ui-ledger-panel>

@@ -1,7 +1,8 @@
 <h3>Primary Dealer</h3>
 <p class="role">
-  Required intermediary between Treasury auctions and Fed open market operations. The Fed is
-  prohibited from buying T-bills directly from the Treasury.
+  Bids at Treasury auctions and trades with the Federal Reserve in open market operations. Others
+  can buy at auction too, as TreasuryDirect shows. The dealer is not a bank: its money is a deposit
+  at the bank.
 </p>
 
 <ui-ledger-panel heading="Assets">
@@ -9,7 +10,7 @@
     [label]="'T-bills (' + sim.primaryDealer().tBills + ')'"
     [value]="sim.primaryDealer().tBills * 1000"
   />
-  <ui-data-row label="Reserve balance" [value]="sim.primaryDealer().reserveBalance" />
+  <ui-data-row label="Deposits at the bank" [value]="sim.primaryDealer().deposits" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Treasury auction">

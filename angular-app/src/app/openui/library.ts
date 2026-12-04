@@ -4,6 +4,7 @@ import * as z from 'zod/v4';
 import { Dashboard, Stack } from './layout';
 import {
   BankPanel,
+  BusinessPanel,
   CustomerPanel,
   DealerPanel,
   FedPanel,
@@ -21,6 +22,7 @@ const customerPanel = defineComponent({
   props: z.object({ customerId: z.number().describe('1 or 2') }),
   component: CustomerPanel,
 });
+const businessPanel = panel('BusinessPanel', 'The business that employs customers.', BusinessPanel);
 const bankPanel = panel('BankPanel', 'Balance sheet and actions of the bank.', BankPanel);
 const dealerPanel = panel('DealerPanel', 'Holdings and trades of the primary dealer.', DealerPanel);
 const fedPanel = panel('FedPanel', 'Balance sheet and policy rate of the Fed.', FedPanel);
@@ -34,6 +36,7 @@ const logPanel = panel('LogPanel', 'Ledger of every transaction.', LogPanel);
 
 const entityPanels = [
   customerPanel.ref,
+  businessPanel.ref,
   bankPanel.ref,
   dealerPanel.ref,
   fedPanel.ref,
@@ -63,6 +66,7 @@ export const library = createLibrary({
     dashboardComponent,
     stack,
     customerPanel,
+    businessPanel,
     bankPanel,
     dealerPanel,
     fedPanel,

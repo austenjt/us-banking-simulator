@@ -1,0 +1,15 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { SimulationService } from '../../services/simulation.service';
+import { DataRow } from '../../ui/data-row';
+import { LedgerPanel } from '../../ui/ledger-panel';
+
+@Component({
+  selector: 'app-business',
+  imports: [DataRow, LedgerPanel],
+  templateUrl: './business.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
+  styleUrls: ['../../ui/panel.css', './business.css'],
+})
+export class Business {
+  protected sim = inject(SimulationService);
+}

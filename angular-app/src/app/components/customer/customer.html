@@ -13,7 +13,16 @@
 
 <div class="actions" role="group" aria-label="Everyday banking">
   <span class="actions-heading">Everyday banking</span>
-  <ui-action-button label="Deposit paycheck" (pressed)="sim.depositPaycheck(customerId())" />
+  <ui-action-button
+    label="Deposit paycheck"
+    hint="Paid by the business from its deposit"
+    (pressed)="sim.depositPaycheck(customerId())"
+  />
+  <ui-action-button
+    label="Shop at business"
+    [disabled]="customer().deposits === 0"
+    (pressed)="sim.shopAtBusiness(customerId())"
+  />
   <ui-action-button label="Request mortgage" (pressed)="sim.requestPropertyLoan(customerId())" />
   <ui-action-button
     label="Withdraw cash"

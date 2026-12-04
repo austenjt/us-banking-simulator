@@ -10,11 +10,15 @@
     [value]="sim.fed().tBillAssets * 1000"
   />
   <ui-data-row label="Discount window loans" [value]="sim.fed().discountWindowLoans" />
+  <ui-data-row label="Deferred asset" [value]="sim.fed().deferredAsset" />
+  <ui-data-row label="Total assets" [value]="sim.fedTotalAssets()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities">
   <ui-data-row label="Reserve balances" [value]="sim.fedReserveBalances()" />
+  <ui-data-row label="Currency in circulation" [value]="sim.currencyInCirculation()" />
   <ui-data-row label="Treasury General Account" [value]="sim.treasury().tga" />
+  <ui-data-row label="Total liabilities" [value]="sim.fedTotalLiabilities()" [total]="true" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Open market operations">
@@ -26,7 +30,8 @@
 <ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb.toFixed(2) + '%'">
   <p class="detail">
     The Fed pays banks this rate on their reserves. It steers overnight lending rates and has been a
-    main monetary policy lever since 2008.
+    main monetary policy lever since 2008. This simulation pays the Fed no income, so the cost is
+    booked as a deferred asset.
   </p>
   <label class="rate">
     <span>Set rate (%)</span>

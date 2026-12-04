@@ -1,9 +1,10 @@
 /** The whole dashboard in OpenUI Lang. Hand-written: no model or backend is involved. */
 export const dashboard = `
 root = Dashboard([customers, bank, dealer, fed, government], ledger)
-customers = Stack([customer1, customer2])
+customers = Stack([customer1, customer2, business])
 customer1 = CustomerPanel(1)
 customer2 = CustomerPanel(2)
+business = BusinessPanel()
 bank = BankPanel()
 dealer = DealerPanel()
 fed = FedPanel()

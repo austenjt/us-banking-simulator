@@ -21,6 +21,13 @@
   <ui-data-row label="Total liabilities" [value]="sim.fedTotalLiabilities()" [total]="true" />
 </ui-ledger-panel>
 
+<ui-ledger-panel heading="Income, last 12 months">
+  <ui-data-row label="Interest received" [value]="sim.lastYear().fedIncome" />
+  <ui-data-row label="Interest paid on reserves" [value]="sim.lastYear().reserveInterest" />
+  <ui-data-row label="Sent to the Treasury" [value]="sim.lastYear().remitted" />
+  <ui-data-row label="Added to deferred asset" [value]="sim.lastYear().deferredChange" />
+</ui-ledger-panel>
+
 <div class="actions stacked" role="group" aria-label="Open market operations">
   <span class="actions-heading">Open market operations</span>
   <ui-action-button label="Buy T-bill from dealer" (pressed)="sim.fedBuyTBillFromDealer()" />
@@ -29,9 +36,9 @@
 
 <ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb.toFixed(2) + '%'">
   <p class="detail">
-    The Fed pays banks this rate on their reserves. It steers overnight lending rates and has been a
-    main monetary policy lever since 2008. This simulation pays the Fed no income, so the cost is
-    booked as a deferred asset.
+    The Fed pays banks this rate on their reserves each month. Here it also sets the T-bill rate,
+    and the discount window charges 0.10 more. The Fed&rsquo;s own holdings pay a fixed 3.90%, like
+    the long-term securities in much of its real portfolio, so a higher rate can cause losses.
   </p>
   <label class="rate">
     <span>Set rate (%)</span>
@@ -44,9 +51,4 @@
       (change)="onRateChange($event)"
     />
   </label>
-  <ui-action-button
-    label="Pay interest on reserves"
-    hint="Credits the bank one year of interest at the current rate"
-    (pressed)="sim.payInterestOnReserves()"
-  />
 </ui-policy-card>

@@ -2,11 +2,14 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RenderNode, injectOpenUiContext } from '@openuidev/angular-lang';
 import { OpenUiAdapter } from './panels';
 
-/** A grid of panels, with the transaction ledger kept in view underneath. */
+/** The time panel above a grid of panels, with the transaction ledger kept in view underneath. */
 @Component({
   selector: 'app-openui-dashboard',
   imports: [RenderNode],
   template: `
+    <div class="timeline">
+      <openui-render-node [value]="props?.timeline" [library]="context.library" [context]="context" />
+    </div>
     <div class="grid">
       <openui-render-node [value]="props?.panels" [library]="context.library" [context]="context" />
     </div>
@@ -41,11 +44,19 @@ import { OpenUiAdapter } from './panels';
       }
     }
 
-    /* Stays within the window while the columns scroll sideways. */
+    /* These two stay within the window while the columns scroll sideways. */
+    .timeline,
     .ledger {
       position: sticky;
       left: var(--ui-space-3);
       width: min(100%, 100cqw);
+    }
+
+    .timeline {
+      margin-bottom: var(--ui-space-3);
+    }
+
+    .ledger {
       margin-top: var(--ui-space-3);
     }
 
@@ -60,7 +71,11 @@ import { OpenUiAdapter } from './panels';
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
 })
-export class Dashboard extends OpenUiAdapter<{ panels: unknown; ledger: unknown }> {
+export class Dashboard extends OpenUiAdapter<{
+  timeline: unknown;
+  panels: unknown;
+  ledger: unknown;
+}> {
   protected readonly context = injectOpenUiContext();
 }
 

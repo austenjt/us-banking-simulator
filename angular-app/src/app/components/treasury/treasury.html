@@ -15,6 +15,14 @@
   />
 </ui-ledger-panel>
 
+<ui-ledger-panel heading="Budget, last 12 months">
+  <ui-data-row label="Taxes collected" [value]="sim.lastYear().taxes" />
+  <ui-data-row label="Received from the Fed" [value]="sim.lastYear().remitted" />
+  <ui-data-row label="Spending" [value]="sim.lastYear().governmentSpending" />
+  <ui-data-row label="Interest on T-bills" [value]="sim.lastYear().billInterest" />
+  <ui-data-row label="Deficit" [value]="deficit()" [total]="true" />
+</ui-ledger-panel>
+
 <ui-ledger-panel heading="Awaiting auction (not yet debt)">
   <ui-data-row label="Unsold T-bills" format="count" [value]="sim.treasury().tBillsInventory" />
 </ui-ledger-panel>

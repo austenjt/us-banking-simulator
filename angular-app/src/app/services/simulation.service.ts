@@ -3,23 +3,37 @@ import {
   BankState,
   BusinessState,
   CustomerState,
+  Economy,
   FedState,
   LogEntry,
+  MonthFlows,
+  PolicySettings,
   PrimaryDealerState,
+  Snapshot,
   TBillHolder,
   TaxParty,
   TreasuryState,
 } from '../models/simulation.models';
+import {
+  DISCOUNT_SPREAD,
+  MORTGAGE_RATE,
+  TBILL_VALUE,
+  addFlows,
+  emptyFlows,
+  loanPaymentDue,
+  snapshotOf,
+  stepMonth,
+} from '../simulation/engine';
+import { DEFAULT_SETTINGS, EXPERIMENTS } from '../simulation/experiments';
 
-const TBILL_VALUE = 1000;
 const DEFAULT_MIN_CAPITAL_RATIO = 8;
 const TAX_PAYMENT = 1000;
 const GOVERNMENT_PAYMENT = 1000;
-
-/** Fixed rate on mortgages, in percent a year. */
-export const MORTGAGE_RATE = 6;
-/** Principal repaid by each loan payment. */
-const PRINCIPAL_PAYMENT = 1000;
+const PREPAYMENT = 1000;
+/** Fifty years: far enough to see every trend, short enough to stay readable. */
+export const MAX_MONTHS = 600;
+/** Time between months while the simulation is playing. */
+export const PLAY_INTERVAL_MS = 400;
 
 // ── Opening balance sheets ───────────────────────────────────────────────────
 // Every opening dollar traces back to a debt. The bank's $120,000 of assets are
@@ -63,6 +77,14 @@ const openingPrimaryDealer = (): PrimaryDealerState => ({ tBills: 0, deposits: 4
 const partyName = (party: TaxParty): string =>
   party === 'business' ? 'Business' : `Customer ${party}`;
 
+/** The simulated date of a month: month 0 is January of year 1. */
+export const simDate = (month: number): string =>
+  `Y${Math.floor(month / 12) + 1} M${String((month % 12) + 1).padStart(2, '0')}`;
+
+const dollars = (amount: number): string => `$${amount.toLocaleString('en-US')}`;
+
+const signed = (amount: number): string => `${amount < 0 ? '−' : '+'}${dollars(Math.abs(amount))}`;
+
 @Injectable({ providedIn: 'root' })
 export class SimulationService {
   // ── State signals ──────────────────────────────────────────────────────────
@@ -82,6 +104,19 @@ export class SimulationService {
   // Ratio (from July 2026). Basel III's risk-weighted ratios are not modelled.
   readonly minCapitalRatio = signal<number>(DEFAULT_MIN_CAPITAL_RATIO);
   readonly constraintLocked = signal<boolean>(false);
+
+  // ── Time ───────────────────────────────────────────────────────────────────
+
+  /** Months that have passed. */
+  readonly month = signal<number>(0);
+  readonly settings = signal<PolicySettings>({ ...DEFAULT_SETTINGS });
+  /** The experiment the current run started from, if any. */
+  readonly experimentId = signal<string | null>(null);
+  readonly playing = signal<boolean>(false);
+  private readonly pastSnapshots = signal<Snapshot[]>([]);
+  private readonly pastFlows = signal<MonthFlows[]>([]);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private playedFrom: { snapshot: Snapshot; months: number } | null = null;
 
   // ── Derived / computed ─────────────────────────────────────────────────────
 
@@ -148,6 +183,27 @@ export class SimulationService {
     this.customers().reduce((sum, c) => sum + c.loanLiabilities, 0)
   );
 
+  /** One point for each month that has passed, ending with the balances as they are now. */
+  readonly history = computed<Snapshot[]>(() => [...this.pastSnapshots(), this.currentSnapshot()]);
+
+  /** Everything that moved during the last twelve months (or fewer, early on). */
+  readonly lastYear = computed(() => this.pastFlows().slice(-12).reduce(addFlows, emptyFlows()));
+
+  readonly monthsCovered = computed(() => Math.min(12, this.pastFlows().length));
+
+  /**
+   * What it would take to repay every loan and T-Bill with one year of interest, against the
+   * money that exists. Government debt is charged the current policy rate.
+   */
+  readonly repaymentGap = computed(() => {
+    const debt = this.totalPrivateDebt() + this.nationalDebt();
+    const interest = Math.round(
+      (this.totalPrivateDebt() * MORTGAGE_RATE + this.nationalDebt() * this.fed().iorb) / 100
+    );
+    const money = this.m1();
+    return { debt, interest, needed: debt + interest, money, shortfall: debt + interest - money };
+  });
+
   // ── Infrastructure ─────────────────────────────────────────────────────────
 
   setMinCapitalRatio(value: number): void {
@@ -170,6 +226,147 @@ export class SimulationService {
     this.log.set([]);
     this.minCapitalRatio.set(DEFAULT_MIN_CAPITAL_RATIO);
     this.constraintLocked.set(false);
+    this.stopTimer();
+    this.month.set(0);
+    this.settings.set({ ...DEFAULT_SETTINGS });
+    this.experimentId.set(null);
+    this.pastSnapshots.set([]);
+    this.pastFlows.set([]);
+  }
+
+  // ── Time passing ───────────────────────────────────────────────────────────
+
+  updateSettings(change: Partial<PolicySettings>): void {
+    this.settings.update(s => ({ ...s, ...change }));
+  }
+
+  /** Back to month 0 with the opening balances, keeping the behaviour chosen for the run. */
+  restart(): void {
+    const settings = this.settings();
+    const experiment = this.experimentId();
+    const rate = this.fed().iorb;
+    const minimum = this.minCapitalRatio();
+    this.reset();
+    this.settings.set(settings);
+    this.experimentId.set(experiment);
+    this.setIorb(rate);
+    this.minCapitalRatio.set(minimum);
+  }
+
+  startExperiment(id: string): void {
+    const experiment = EXPERIMENTS.find(e => e.id === id);
+    if (!experiment) return;
+    this.reset();
+    this.settings.set({ ...experiment.settings });
+    this.experimentId.set(id);
+    if (experiment.policyRate !== undefined) this.setIorb(experiment.policyRate);
+    this.logTransaction(`Experiment “${experiment.name}” set up. ${experiment.watch}`);
+  }
+
+  /** Lets months pass and writes one summary to the ledger. */
+  step(months: number): void {
+    this.pause();
+    const from = this.currentSnapshot();
+    const passed = this.advance(months);
+    if (passed.months === 0) {
+      this.logTransaction(`The simulation stops after ${MAX_MONTHS / 12} years. Restart to go on.`);
+      return;
+    }
+    this.logSummary(from, passed.months, passed.flows);
+  }
+
+  play(): void {
+    if (this.playing() || this.month() >= MAX_MONTHS) return;
+    this.playedFrom = { snapshot: this.currentSnapshot(), months: 0 };
+    this.playing.set(true);
+    this.timer = setInterval(() => {
+      this.playedFrom!.months += this.advance(1).months;
+      if (this.month() >= MAX_MONTHS) this.pause();
+    }, PLAY_INTERVAL_MS);
+  }
+
+  pause(): void {
+    const played = this.playedFrom;
+    this.stopTimer();
+    if (played && played.months > 0) {
+      const flows = this.pastFlows().slice(-played.months).reduce(addFlows, emptyFlows());
+      this.logSummary(played.snapshot, played.months, flows);
+    }
+  }
+
+  private stopTimer(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.playedFrom = null;
+    this.playing.set(false);
+  }
+
+  private economy(): Economy {
+    return {
+      fed: this.fed(),
+      bank: this.bank(),
+      customers: this.customers(),
+      business: this.business(),
+      treasury: this.treasury(),
+      dealer: this.primaryDealer(),
+    };
+  }
+
+  private currentSnapshot(): Snapshot {
+    return snapshotOf(this.economy(), this.month(), this.pastFlows().at(-1) ?? emptyFlows());
+  }
+
+  /** Runs the monthly engine, up to the end of the simulation. */
+  private advance(months: number): { months: number; flows: MonthFlows } {
+    const count = Math.max(0, Math.min(months, MAX_MONTHS - this.month()));
+    let total = emptyFlows();
+    if (count === 0) return { months: 0, flows: total };
+    this.lockConstraint();
+    for (let i = 0; i < count; i++) {
+      const before = this.currentSnapshot();
+      const { economy, flows } = stepMonth(this.economy(), this.settings(), this.minCapitalRatio());
+      this.fed.set(economy.fed);
+      this.bank.set(economy.bank);
+      this.customers.set(economy.customers);
+      this.business.set(economy.business);
+      this.treasury.set(economy.treasury);
+      this.primaryDealer.set(economy.dealer);
+      this.pastSnapshots.update(all => [...all, before]);
+      this.pastFlows.update(all => [...all, flows]);
+      this.month.update(m => m + 1);
+      total = addFlows(total, flows);
+    }
+    return { months: count, flows: total };
+  }
+
+  private logSummary(from: Snapshot, months: number, flows: MonthFlows): void {
+    const now = this.currentSnapshot();
+    const debt = now.privateDebt + now.governmentDebt;
+    const parts = [
+      `${months === 1 ? '1 month' : `${months} months`} passed. ` +
+      `Money ${dollars(now.money)} (${signed(now.money - from.money)}); ` +
+      `total debt ${dollars(debt)} (${signed(debt - from.privateDebt - from.governmentDebt)}).`,
+    ];
+    if (flows.missedPayments > 0) {
+      parts.push(`Customers missed ${dollars(flows.missedPayments)} of loan payments.`);
+    }
+    if (flows.refusedLoans > 0) {
+      parts.push(`The bank refused ${dollars(flows.refusedLoans)} of new loans.`);
+    }
+    if (flows.billsIssued > 0) {
+      parts.push(
+        `T-Bills issued: ${flows.billsIssued}` +
+        (flows.billsIssuedToFed > 0 ? `, ${flows.billsIssuedToFed} of them ending up at the Fed.` : '.')
+      );
+    }
+    if (flows.billsRetired > 0) parts.push(`T-Bills retired: ${flows.billsRetired}.`);
+    if (flows.discountBorrowed > 0) {
+      parts.push(
+        `The bank borrowed ${dollars(flows.discountBorrowed)} at the discount window ` +
+        `(${(this.fed().iorb + DISCOUNT_SPREAD).toFixed(2)}%) to cover its reserves.`
+      );
+    }
+    this.logTransaction(parts.join(' '));
   }
 
   private lockConstraint(): void {
@@ -179,7 +376,7 @@ export class SimulationService {
   private logTransaction(message: string): void {
     this.log.update(entries => [
       ...entries,
-      { time: new Date().toLocaleTimeString(), message },
+      { time: simDate(this.month()), message },
     ]);
   }
 
@@ -214,32 +411,6 @@ export class SimulationService {
       depositLiabilities: b.depositLiabilities + amount,
       reserveBalance: b.reserveBalance + amount,
     }));
-  }
-
-  // ── Interest on reserves ───────────────────────────────────────────────────
-
-  /**
-   * Fed pays the bank one year of interest on its reserves, in whole dollars.
-   * No Fed income is modelled, so the cost is booked as a deferred asset.
-   */
-  payInterestOnReserves(): void {
-    this.lockConstraint();
-    const rate = this.fed().iorb;
-    const interest = Math.round((this.bank().reserveBalance * rate) / 100);
-    if (interest <= 0) {
-      this.logTransaction(`No interest on reserves to pay at ${rate.toFixed(2)}%.`);
-      return;
-    }
-    this.bank.update(b => ({
-      ...b,
-      reserveBalance: b.reserveBalance + interest,
-      undistributedIncome: b.undistributedIncome + interest,
-    }));
-    this.fed.update(f => ({ ...f, deferredAsset: f.deferredAsset + interest }));
-    this.logTransaction(
-      `Fed paid the bank $${interest} interest on reserves (one year at ${rate.toFixed(2)}%). ` +
-      `NEW reserves created; bank equity rose. The Fed booked the cost as a deferred asset.`
-    );
   }
 
   // ── Customer operations ────────────────────────────────────────────────────
@@ -373,46 +544,39 @@ export class SimulationService {
     }
   }
 
-  /** What the next payment on a customer's loan costs: a year of interest plus some principal. */
+  /** What the next monthly payment on a customer's loan will be. */
   loanPayment(customerId: number): { interest: number; principal: number; total: number } {
     const owed = this.customers().find(c => c.id === customerId)!.loanLiabilities;
-    const interest = Math.round((owed * MORTGAGE_RATE) / 100);
-    const principal = Math.min(PRINCIPAL_PAYMENT, owed);
-    return { interest, principal, total: interest + principal };
+    return loanPaymentDue(owed, this.settings().repayment);
   }
 
-  /**
-   * Repaying principal destroys the loan and the deposit together. Interest also leaves the
-   * customer's deposit, and becomes bank equity until the bank spends it again.
-   */
-  makeLoanPayment(customerId: number): void {
+  /** Paying off principal early destroys the loan and the deposit together. */
+  prepayLoan(customerId: number): void {
     this.lockConstraint();
     const customer = this.customers().find(c => c.id === customerId)!;
-    if (customer.loanLiabilities === 0) {
+    const amount = Math.min(PREPAYMENT, customer.loanLiabilities);
+    if (amount === 0) {
       this.logTransaction(`Customer ${customerId} has no loan to pay.`);
       return;
     }
-    const { interest, principal, total } = this.loanPayment(customerId);
-    if (customer.deposits < total) {
+    if (customer.deposits < amount) {
       this.logTransaction(
-        `Customer ${customerId} loan payment of $${total} failed — insufficient deposits.`
+        `Customer ${customerId} prepayment of $${amount} failed — insufficient deposits.`
       );
       return;
     }
     this.updateCustomer(customerId, c => ({
       ...c,
-      deposits: c.deposits - total,
-      loanLiabilities: c.loanLiabilities - principal,
+      deposits: c.deposits - amount,
+      loanLiabilities: c.loanLiabilities - amount,
     }));
     this.bank.update(b => ({
       ...b,
-      loanAssets: b.loanAssets - principal,
-      depositLiabilities: b.depositLiabilities - total,
-      undistributedIncome: b.undistributedIncome + interest,
+      loanAssets: b.loanAssets - amount,
+      depositLiabilities: b.depositLiabilities - amount,
     }));
     this.logTransaction(
-      `Customer ${customerId} made a $${total} loan payment. $${principal} of principal destroyed ` +
-      `both debt and money; $${interest} of interest became bank income. Money fell by $${total}.`
+      `Customer ${customerId} prepaid $${amount} of principal. Debt and money were destroyed together.`
     );
   }
 
@@ -484,7 +648,7 @@ export class SimulationService {
   payOutBankIncome(): void {
     this.lockConstraint();
     const income = this.bank().undistributedIncome;
-    if (income === 0) {
+    if (income <= 0) {
       this.logTransaction(`Bank has no unspent income.`);
       return;
     }
@@ -742,7 +906,7 @@ export class SimulationService {
 
   /**
    * A T-Bill reaches maturity and the Treasury repays its holder from the TGA. Holders cannot
-   * redeem early. With no passage of time yet, the maturity is triggered by hand.
+   * redeem early. As months pass, bills are rolled over; this repays one by hand instead.
    */
   matureTBill(holder: TBillHolder): void {
     this.lockConstraint();

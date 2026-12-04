@@ -44,6 +44,60 @@ export interface PrimaryDealerState {
   deposits: number;            // Assets: deposit at the bank
 }
 
+/** Every balance sheet in the simulation. */
+export interface Economy {
+  fed: FedState;
+  bank: BankState;
+  customers: CustomerState[];
+  business: BusinessState;
+  treasury: TreasuryState;
+  dealer: PrimaryDealerState;
+}
+
+/** How people, the bank and the government behave as time passes. */
+export interface PolicySettings {
+  newBorrowing: number;    // new loans each year, as a % of private debt
+  repayment: number;       // principal repaid each year, as a % of private debt
+  saving: number;          // % of take-home pay that customers do not spend
+  bankSpending: number;    // % of the bank's income that it spends again
+  deficit: number;         // government deficit in dollars a month; negative is a surplus
+  fedBuysNewDebt: boolean; // new T-bills end up at the Fed instead of with savers
+}
+
+/** What moved during one month, or the sum over several months. */
+export interface MonthFlows {
+  wages: number;
+  taxes: number;
+  consumption: number;
+  loanInterest: number;
+  principalRepaid: number;
+  missedPayments: number;
+  newLoans: number;
+  refusedLoans: number;
+  bankIncome: number;       // interest the bank earned, less interest it paid
+  bankSpent: number;
+  fedIncome: number;        // interest the Fed received
+  reserveInterest: number;  // interest the Fed paid on reserves
+  remitted: number;         // Fed profit sent to the Treasury
+  deferredChange: number;   // change in the Fed's deferred asset
+  billInterest: number;
+  governmentSpending: number;
+  billsIssued: number;      // count
+  billsIssuedToFed: number; // count, included in billsIssued
+  billsRetired: number;     // count
+  discountBorrowed: number; // borrowed automatically to cover a reserve shortfall
+}
+
+/** The headline totals at the end of a month. */
+export interface Snapshot {
+  month: number;
+  money: number;
+  privateDebt: number;
+  governmentDebt: number;
+  wages: number;
+  missedPayments: number;
+}
+
 export interface LogEntry {
   time: string;
   message: string;

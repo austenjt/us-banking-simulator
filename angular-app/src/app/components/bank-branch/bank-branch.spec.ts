@@ -63,6 +63,20 @@ describe('BankBranch', () => {
     expect(sim.bank().tBills).toBe(10);
   });
 
+  it('shows the income the bank retains and lets it spend it', async () => {
+    const { fixture, sim, amount, press } = await render();
+    sim.updateSettings({ bankSpending: 0 });
+    sim.step(1);
+    await fixture.whenStable();
+
+    expect(amount('Earned, last 12 months')).toBe('$531');
+    expect(amount('Retained, not yet spent')).toBe('$531');
+
+    await press('Spend income at business');
+
+    expect(amount('Retained, not yet spent')).toBe('$0');
+  });
+
   it('warns when the leverage ratio is below the minimum', async () => {
     const { fixture, element, sim } = await render();
     const card = element.querySelector('ui-policy-card')!;

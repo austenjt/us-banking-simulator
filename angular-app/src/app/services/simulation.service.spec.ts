@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { SimulationService } from './simulation.service';
+import { DEFAULT_SETTINGS, EXPERIMENTS } from '../simulation/experiments';
+import { MAX_MONTHS, PLAY_INTERVAL_MS, SimulationService, simDate } from './simulation.service';
 
 // Random amounts are floor(r * range) + minimum, so r = 0.5 gives:
 const PAYCHECK = 2000;
@@ -112,36 +113,122 @@ describe('SimulationService', () => {
       sim.setIorb(1);
       sim.requestPropertyLoan(1);
       sim.withdrawCash(1);
-      sim.payInterestOnReserves();
+      sim.updateSettings({ deficit: 2000 });
+      sim.step(3);
 
       sim.reset();
 
       expect(balances()).toEqual(opening);
       expect(sim.minCapitalRatio()).toBe(8);
       expect(sim.constraintLocked()).toBe(false);
+      expect(sim.month()).toBe(0);
+      expect(sim.history().length).toBe(1);
+      expect(sim.settings()).toEqual(DEFAULT_SETTINGS);
       expect(sim.log()).toEqual([]);
     });
   });
 
-  describe('interest on reserves', () => {
-    it('starts at 3.90% and credits the bank, raising reserves and equity', () => {
-      expect(sim.fed().iorb).toBe(3.9);
+  describe('time passing', () => {
+    it('advances the date, records history and sums up the last twelve months', () => {
+      sim.step(14);
 
-      sim.payInterestOnReserves();
-
-      expect(sim.bank().reserveBalance).toBe(31170);
-      expect(sim.bankEquity()).toBe(13170);
-      expect(sim.bank().undistributedIncome).toBe(1170);
-      expect(sim.fedReserveBalances()).toBe(31170);
-      expect(sim.fed().deferredAsset).toBe(1170);
-      expect(sim.primaryDealer().deposits).toBe(40000);
+      expect(sim.month()).toBe(14);
+      expect(sim.history().map((s) => s.month)).toEqual([...Array(15).keys()]);
+      expect(sim.history()[0]).toMatchObject({ money: 108000, privateDebt: 80000 });
+      expect(sim.history().at(-1)!.money).toBe(sim.m1());
+      expect(sim.monthsCovered()).toBe(12);
+      const yearOfWages = sim.history().slice(-12).reduce((total, s) => total + s.wages, 0);
+      expect(sim.lastYear().wages).toBe(yearOfWages);
+      expect(sim.constraintLocked()).toBe(true);
       expectConsistentBooks();
     });
 
-    it('pays nothing at a zero rate', () => {
-      sim.setIorb(0);
+    it('writes one dated summary to the ledger for each step', () => {
+      sim.step(12);
 
-      expectDenied(() => sim.payInterestOnReserves(), /No interest/);
+      expect(sim.log().length).toBe(1);
+      expect(sim.log()[0].time).toBe('Y2 M01');
+      expect(lastLog()).toMatch(/^12 months passed\. Money \$[\d,]+ \(\+\$[\d,]+\); total debt/);
+    });
+
+    it('names months from January of year 1', () => {
+      expect([0, 11, 12, 25].map(simDate)).toEqual(['Y1 M01', 'Y1 M12', 'Y2 M01', 'Y3 M02']);
+    });
+
+    it('stops after fifty years', () => {
+      sim.step(MAX_MONTHS + 100);
+      expect(sim.month()).toBe(MAX_MONTHS);
+
+      expectDenied(() => sim.step(1), /stops after 50 years/);
+    });
+
+    it('plays a month at a time until paused', () => {
+      vi.useFakeTimers();
+      sim.play();
+      vi.advanceTimersByTime(PLAY_INTERVAL_MS * 3);
+
+      expect(sim.month()).toBe(3);
+      expect(sim.log()).toEqual([]);
+
+      sim.pause();
+      vi.advanceTimersByTime(PLAY_INTERVAL_MS * 3);
+
+      expect(sim.playing()).toBe(false);
+      expect(sim.month()).toBe(3);
+      expect(lastLog()).toMatch(/^3 months passed/);
+      vi.useRealTimers();
+    });
+
+    it('stops playing on a reset', () => {
+      vi.useFakeTimers();
+      sim.play();
+      vi.advanceTimersByTime(PLAY_INTERVAL_MS);
+
+      sim.reset();
+      vi.advanceTimersByTime(PLAY_INTERVAL_MS * 3);
+
+      expect(sim.month()).toBe(0);
+      expect(sim.playing()).toBe(false);
+      expect(sim.log()).toEqual([]);
+      vi.useRealTimers();
+    });
+
+    it('sets up an experiment from the opening balances', () => {
+      sim.requestPropertyLoan(1);
+
+      sim.startExperiment('ratehike');
+
+      expect(sim.totalPrivateDebt()).toBe(80000);
+      expect(sim.fed().iorb).toBe(5.4);
+      expect(sim.settings()).toEqual(EXPERIMENTS.find((e) => e.id === 'ratehike')!.settings);
+      expect(lastLog()).toMatch(/The Fed raises rates/);
+    });
+
+    it('goes back to month 0 without losing the chosen behaviour', () => {
+      sim.startExperiment('hoard');
+      sim.setMinCapitalRatio(9);
+      sim.updateSettings({ newBorrowing: 13 });
+      sim.setIorb(2);
+      sim.step(24);
+
+      sim.restart();
+
+      expect(sim.month()).toBe(0);
+      expect(sim.m1()).toBe(108000);
+      expect(sim.settings().newBorrowing).toBe(13);
+      expect(sim.experimentId()).toBe('hoard');
+      expect(sim.fed().iorb).toBe(2);
+      expect(sim.minCapitalRatio()).toBe(9);
+    });
+
+    it('compares the cost of repaying everything with the money there is', () => {
+      expect(sim.repaymentGap()).toEqual({
+        debt: 120000,
+        interest: 6360,
+        needed: 126360,
+        money: 108000,
+        shortfall: 18360,
+      });
     });
   });
 
@@ -294,58 +381,68 @@ describe('SimulationService', () => {
     });
   });
 
-  describe('loan payments', () => {
-    it('destroys the principal and moves the interest into bank income', () => {
-      expect(sim.loanPayment(1)).toEqual({ interest: 3000, principal: 1000, total: 4000 });
+  describe('loans', () => {
+    /** One month in which the bank earns interest and spends none of it. */
+    const earnAMonthOfIncome = () => {
+      sim.updateSettings({ bankSpending: 0 });
+      sim.step(1);
+    };
 
-      sim.makeLoanPayment(1);
+    it('quotes the next monthly payment from the repayment setting', () => {
+      expect(sim.loanPayment(1)).toEqual({ interest: 250, principal: 208, total: 458 });
 
-      expect(customer(1)).toMatchObject({ deposits: 6000, loanLiabilities: 49000 });
+      sim.updateSettings({ repayment: 0 });
+
+      expect(sim.loanPayment(1)).toEqual({ interest: 250, principal: 0, total: 250 });
+    });
+
+    it('destroys debt and money together when principal is prepaid', () => {
+      sim.prepayLoan(1);
+
+      expect(customer(1)).toMatchObject({ deposits: 9000, loanLiabilities: 49000 });
       expect(sim.bank().loanAssets).toBe(79000);
-      expect(sim.bank().undistributedIncome).toBe(3000);
-      expect(sim.bankEquity()).toBe(15000);
-      expect(sim.m1()).toBe(104000);
-      expect(sim.totalPrivateDebt()).toBe(79000);
+      expect(sim.bankEquity()).toBe(12000);
+      expect(sim.m1()).toBe(107000);
       expect(sim.bank().reserveBalance).toBe(30000);
       expectConsistentBooks();
     });
 
-    it('pays off the last of a loan without overshooting', () => {
+    it('prepays the last of a loan without overshooting', () => {
       sim.customers.update((cs) =>
         cs.map((c) => (c.id === 1 ? { ...c, loanLiabilities: 400 } : c)),
       );
 
-      expect(sim.loanPayment(1)).toEqual({ interest: 24, principal: 400, total: 424 });
+      sim.prepayLoan(1);
 
-      sim.makeLoanPayment(1);
-
-      expect(customer(1).loanLiabilities).toBe(0);
-      expectDenied(() => sim.makeLoanPayment(1), /no loan to pay/);
+      expect(customer(1)).toMatchObject({ deposits: 9600, loanLiabilities: 0 });
+      expectDenied(() => sim.prepayLoan(1), /no loan to pay/);
     });
 
-    it('denies a payment the customer cannot afford', () => {
-      sim.customers.update((cs) => cs.map((c) => ({ ...c, deposits: 3999 })));
+    it('denies a prepayment the customer cannot afford', () => {
+      sim.customers.update((cs) => cs.map((c) => ({ ...c, deposits: 999 })));
 
-      expectDenied(() => sim.makeLoanPayment(1), /payment .* failed/);
+      expectDenied(() => sim.prepayLoan(1), /prepayment .* failed/);
     });
 
-    it('returns the interest to circulation when the bank spends it', () => {
-      sim.makeLoanPayment(1);
+    it('returns retained income to circulation when the bank spends it', () => {
+      earnAMonthOfIncome();
+      expect(sim.bank().undistributedIncome).toBe(531);
+      const business = sim.business().deposits;
+      const money = sim.m1();
 
       sim.payOutBankIncome();
 
-      expect(sim.business().deposits).toBe(53000);
+      expect(sim.business().deposits).toBe(business + 531);
       expect(sim.bank().undistributedIncome).toBe(0);
-      expect(sim.bankEquity()).toBe(12000);
-      expect(sim.m1()).toBe(107000);
+      expect(sim.m1()).toBe(money + 531);
       expectConsistentBooks();
     });
 
     it('keeps the income when paying it out would breach the minimum', () => {
       sim.setMinCapitalRatio(11);
-      sim.makeLoanPayment(1);
+      earnAMonthOfIncome();
 
-      expectDenied(() => sim.payOutBankIncome(), /kept its \$3000/);
+      expectDenied(() => sim.payOutBankIncome(), /kept its \$531/);
     });
 
     it('has nothing to spend before any interest is earned', () => {
@@ -628,8 +725,8 @@ describe('SimulationService', () => {
       () => sim.matureTBill('bank'),
       () => sim.matureTBill('dealer'),
       () => sim.matureTBill('fed'),
-      () => sim.makeLoanPayment(1),
-      () => sim.makeLoanPayment(2),
+      () => sim.prepayLoan(1),
+      () => sim.prepayLoan(2),
       () => sim.payOutBankIncome(),
       () => sim.payTax(1),
       () => sim.payTax('business'),
@@ -644,7 +741,12 @@ describe('SimulationService', () => {
       () => sim.fedSellTBillToDealer(),
       () => sim.treasurySpend(1),
       () => sim.treasurySpend('business'),
-      () => sim.payInterestOnReserves(),
+      () => sim.setIorb(Math.floor(random() * 9)),
+      () => sim.updateSettings({ deficit: -1000 }),
+      ...EXPERIMENTS.map((e) => () => sim.updateSettings(e.settings)),
+      () => sim.step(1),
+      () => sim.step(1),
+      () => sim.step(1),
     ];
 
     for (let step = 0; step < 3000; step++) {

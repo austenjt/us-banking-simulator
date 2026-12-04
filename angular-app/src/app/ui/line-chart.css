@@ -1,0 +1,141 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+figure {
+  margin: 0;
+}
+
+figcaption {
+  font-weight: 700;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--ui-space-3);
+  margin: 0 0 var(--ui-space-1);
+  padding: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+  list-style: none;
+}
+
+.key {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: var(--ui-space-1);
+  vertical-align: middle;
+}
+
+.plot {
+  position: relative;
+  overflow: hidden;
+}
+
+svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+svg:focus-visible {
+  outline: 3px solid var(--gold-500);
+}
+
+.grid {
+  stroke: var(--ui-rule);
+}
+
+.crosshair {
+  stroke: var(--ui-text-muted);
+}
+
+.axis,
+.label {
+  fill: var(--ui-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  fill: var(--ui-text);
+}
+
+.line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.dot {
+  stroke: var(--ui-surface);
+  stroke-width: 2;
+}
+
+.empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+  text-align: center;
+}
+
+.tooltip {
+  position: absolute;
+  top: 0;
+  margin-left: 12px;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: 1px solid var(--ui-rule);
+  border-radius: 6px;
+  background: var(--ui-surface);
+  box-shadow: 0 4px 12px rgb(23 37 31 / 15%);
+  font-size: var(--ui-text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip.flipped {
+  margin-left: -12px;
+  transform: translateX(-100%);
+}
+
+.name {
+  margin-left: var(--ui-space-1);
+  color: var(--ui-text-muted);
+}
+
+details {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+}
+
+summary {
+  cursor: pointer;
+}
+
+.table {
+  max-height: 160px;
+  overflow: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 2px var(--ui-space-1);
+  border-bottom: 1px solid var(--ui-rule);
+  text-align: right;
+}
+
+th:first-child {
+  text-align: left;
+}

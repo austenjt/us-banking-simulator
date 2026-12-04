@@ -27,6 +27,7 @@ describe('OpenUI panels', () => {
     expect(panel('app-customer', 0).querySelector('h3')!.textContent).toBe('Customer 1');
     expect(panel('app-customer', 1).querySelector('h3')!.textContent).toBe('Customer 2');
     for (const selector of [
+      'app-timeline',
       'app-business',
       'app-bank-branch',
       'app-primary-dealer',
@@ -46,6 +47,7 @@ describe('OpenUI panels', () => {
     expect(element.querySelectorAll('openui-renderer').length).toBe(1);
     const headings = Array.from(element.querySelectorAll('main h3'), (h) => h.textContent);
     expect(headings).toEqual([
+      'Time and Debt',
       'Customer 1',
       'Customer 2',
       'Business',
@@ -80,24 +82,71 @@ describe('OpenUI panels', () => {
     await press(panel('app-customer', 1), 'Buy T-bill');
     await press(panel('app-treasury'), "Customer 2's");
     await press(panel('app-customer', 1), 'Shop at business');
-    await press(panel('app-customer', 1), 'Make loan payment');
+    await press(panel('app-customer', 1), 'Prepay $1,000');
     await press(panel('app-customer', 1), 'Pay $1,000 tax');
-    await press(panel('app-bank-branch'), 'Spend income at business');
     await press(panel('app-business'), 'Pay $1,000 tax');
 
-    // 8000 + 2000 pay + 15000 loan - 1000 shopping - (2700 + 1000) loan payment - 1000 tax
+    // 8000 + 2000 pay + 15000 loan - 1000 shopping - 1000 prepayment - 1000 tax
     expect(sim.customers()[0].deposits).toBe(10000);
     expect(sim.customers()[1]).toMatchObject({
-      deposits: 19300,
+      deposits: 22000,
       cash: 0,
       tBills: 0,
       loanLiabilities: 44000,
     });
-    // 50000 - 2000 pay + 1000 shopping + 2700 bank spending - 1000 tax
-    expect(sim.business().deposits).toBe(50700);
-    // Eleven presses, plus the entry for the T-bill that the Treasury auto-issues.
-    expect(sim.log().length).toBe(12);
+    // 50000 - 2000 pay + 1000 shopping - 1000 tax
+    expect(sim.business().deposits).toBe(48000);
+    // Ten presses, plus the entry for the T-bill that the Treasury auto-issues.
+    expect(sim.log().length).toBe(11);
     vi.restoreAllMocks();
+  });
+
+  it('lets time pass from the time panel and shows it everywhere', async () => {
+    const { fixture, sim, panel, press } = await render();
+    const time = panel('app-timeline');
+
+    await press(time, '+1 month');
+    await press(time, '+1 year');
+
+    expect(sim.month()).toBe(13);
+    expect(time.querySelector('.date')!.textContent).toContain('Y2 M02');
+    expect(time.querySelectorAll('ui-line-chart path.line').length).toBe(6);
+    expect(panel('app-transaction-log').textContent).toContain('12 months passed');
+    expect(panel('app-customer', 0).textContent).toContain('Due next month');
+
+    await press(time, 'Back to month 0');
+
+    expect(sim.month()).toBe(0);
+    expect(time.querySelector('ui-line-chart .empty')).toBeTruthy();
+
+    const select = time.querySelector('select')!;
+    select.value = 'repay';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+
+    expect(sim.settings().repayment).toBe(25);
+    expect(time.querySelector('.watch')!.textContent).toContain('Nobody takes a new loan');
+
+    const slider = time.querySelector<HTMLInputElement>('input[name="deficit"]')!;
+    slider.value = '1200';
+    slider.dispatchEvent(new Event('input'));
+
+    expect(sim.settings().deficit).toBe(1200);
+  });
+
+  it('reads a chart with the arrow keys', async () => {
+    const { fixture, sim, panel } = await render();
+    sim.step(3);
+    await fixture.whenStable();
+    const chart = panel('app-timeline').querySelector('ui-line-chart')!;
+
+    chart
+      .querySelector('svg')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await fixture.whenStable();
+
+    expect(chart.querySelector('.tooltip strong')!.textContent).toBe('Y1 M03');
+    expect(chart.querySelectorAll('.tooltip b').length).toBe(4);
   });
 
   it('starts over from the Reset button in the header', async () => {

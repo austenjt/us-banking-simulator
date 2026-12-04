@@ -10,6 +10,7 @@ import {
   FedPanel,
   LogPanel,
   MoneySupplyPanel,
+  TimePanel,
   TreasuryPanel,
 } from './panels';
 
@@ -33,6 +34,7 @@ const moneySupplyPanel = panel(
   MoneySupplyPanel,
 );
 const logPanel = panel('LogPanel', 'Ledger of every transaction.', LogPanel);
+const timePanel = panel('TimePanel', 'Time controls, experiments and debt charts.', TimePanel);
 
 const entityPanels = [
   customerPanel.ref,
@@ -53,8 +55,9 @@ const stack = defineComponent({
 
 const dashboardComponent = defineComponent({
   name: 'Dashboard',
-  description: 'Grid of panels above the transaction ledger.',
+  description: 'The time panel, a grid of panels and the transaction ledger.',
   props: z.object({
+    timeline: timePanel.ref,
     panels: z.array(z.union([...entityPanels, stack.ref])),
     ledger: logPanel.ref,
   }),
@@ -73,6 +76,7 @@ export const library = createLibrary({
     treasuryPanel,
     moneySupplyPanel,
     logPanel,
+    timePanel,
   ],
   root: 'Dashboard',
 });

@@ -1,0 +1,126 @@
+<div class="toolbar">
+  <div>
+    <h3>Time and Debt</h3>
+    <p class="date">
+      <strong>{{ dateOf(sim.month()) }}</strong>
+      · {{ sim.month() }} {{ sim.month() === 1 ? 'month' : 'months' }} passed
+    </p>
+  </div>
+
+  <div class="buttons" role="group" aria-label="Let time pass">
+    <ui-action-button
+      label="+1 month"
+      [disabled]="sim.month() >= maxMonths"
+      (pressed)="sim.step(1)"
+    />
+    <ui-action-button
+      label="+1 year"
+      [disabled]="sim.month() >= maxMonths"
+      (pressed)="sim.step(12)"
+    />
+    <ui-action-button
+      [label]="sim.playing() ? 'Pause' : 'Play'"
+      [disabled]="sim.month() >= maxMonths"
+      (pressed)="sim.playing() ? sim.pause() : sim.play()"
+    />
+    <ui-action-button
+      label="Back to month 0"
+      hint="Opening balances again, keeping the settings below"
+      [disabled]="sim.month() === 0"
+      (pressed)="sim.restart()"
+    />
+  </div>
+
+  <label class="experiment">
+    <span>Experiment</span>
+    <select (change)="choose($event)">
+      <option value="" disabled [selected]="!sim.experimentId()">Choose one to start over…</option>
+      @for (item of experiments; track item.id) {
+        <option [value]="item.id" [selected]="sim.experimentId() === item.id">
+          {{ item.name }}
+        </option>
+      }
+    </select>
+  </label>
+</div>
+
+<p class="watch">
+  @if (experiment(); as chosen) {
+    <strong>What to watch:</strong> {{ chosen.watch }}
+  } @else {
+    Debt tends to grow because most money is lent into existence: repaying it destroys money, and
+    income that lenders keep has to be borrowed again. Pick an experiment, or set the behaviour
+    below and let time pass.
+  }
+</p>
+
+<dl class="gap">
+  <div>
+    <dt>To repay all debt with a year of interest</dt>
+    <dd class="needed">{{ gap().needed }}</dd>
+    <dd class="note">{{ gap().parts }}</dd>
+  </div>
+  <div>
+    <dt>Money that exists (M1)</dt>
+    <dd class="money">{{ gap().money }}</dd>
+  </div>
+  <div>
+    <dt>{{ gap().short ? 'Short by' : 'To spare' }}</dt>
+    <dd class="difference">{{ gap().difference }}</dd>
+    <dd class="note">The same dollar can pay twice, if whoever receives it spends it again.</dd>
+  </div>
+</dl>
+
+<div class="story">
+  <fieldset>
+    <legend>How everyone behaves</legend>
+    @for (slider of sliders; track slider.key) {
+      <label class="slider">
+        <span>{{ slider.label }}</span>
+        <output>{{ shown(slider) }}</output>
+        <input
+          type="range"
+          [name]="slider.key"
+          [min]="slider.min"
+          [max]="slider.max"
+          [step]="slider.step"
+          [value]="sim.settings()[slider.key]"
+          (input)="slide(slider.key, $event)"
+        />
+      </label>
+    }
+    <label class="check">
+      <input
+        type="checkbox"
+        [checked]="sim.settings().fedBuysNewDebt"
+        (change)="toggleFed($event)"
+      />
+      <span>The Fed ends up holding new T-bills</span>
+    </label>
+  </fieldset>
+
+  <ui-line-chart
+    heading="Debt and money"
+    [months]="months()"
+    [series]="debtSeries()"
+    [dateOf]="dateOf"
+  />
+  <ui-line-chart
+    heading="Wages and missed payments, each month"
+    [months]="flowMonths()"
+    [series]="flowSeries()"
+    [dateOf]="dateOf"
+  />
+</div>
+
+<details class="how">
+  <summary>What happens in a month</summary>
+  <p>
+    The business pays out a tenth of its deposit as wages. Customers pay 20% tax, make their loan
+    payment (6% interest plus principal) and spend what they do not save. The Fed pays interest on
+    reserves and sends any profit to the Treasury. The bank spends part of its income. The
+    government spends enough to reach the chosen deficit, sells or retires T-bills to match, and new
+    loans are made and spent. The model has no prices, growth or defaults: a borrower who misses a
+    payment simply gets no new loan that month.
+  </p>
+</details>

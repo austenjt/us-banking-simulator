@@ -1,0 +1,127 @@
+<figure>
+  <figcaption>{{ heading() }}</figcaption>
+  <ul class="legend">
+    @for (item of series(); track item.name) {
+      <li><span class="key" [style.background]="item.color"></span>{{ item.name }}</li>
+    }
+  </ul>
+
+  <div class="plot" #plot>
+    <svg
+      [attr.width]="width()"
+      [attr.height]="height"
+      role="img"
+      tabindex="0"
+      [attr.aria-label]="description()"
+      (pointermove)="point($event)"
+      (pointerleave)="hovered.set(null)"
+      (blur)="hovered.set(null)"
+      (keydown.arrowleft)="move($event, -1)"
+      (keydown.arrowright)="move($event, 1)"
+    >
+      @for (tick of yTicks(); track tick.value) {
+        <line
+          class="grid"
+          [attr.x1]="margin.left"
+          [attr.x2]="width() - margin.right"
+          [attr.y1]="tick.y"
+          [attr.y2]="tick.y"
+        />
+        <text class="axis" text-anchor="end" [attr.x]="margin.left - 6" [attr.y]="tick.y + 4">
+          {{ tick.text }}
+        </text>
+      }
+      @for (tick of xTicks(); track tick.text) {
+        <text class="axis" text-anchor="middle" [attr.x]="tick.x" [attr.y]="height - 6">
+          {{ tick.text }}
+        </text>
+      }
+
+      @if (readout(); as at) {
+        <line
+          class="crosshair"
+          [attr.x1]="at.x"
+          [attr.x2]="at.x"
+          [attr.y1]="margin.top"
+          [attr.y2]="height - margin.bottom"
+        />
+      }
+
+      @for (line of lines(); track line.name) {
+        <path class="line" [attr.d]="line.path" [attr.stroke]="line.color" />
+        <circle
+          class="dot"
+          r="4"
+          [attr.cx]="line.endX"
+          [attr.cy]="line.endY"
+          [attr.fill]="line.color"
+        />
+        <rect
+          [attr.x]="line.endX + 8"
+          [attr.y]="line.labelY - 1"
+          width="8"
+          height="2"
+          [attr.fill]="line.color"
+        />
+        <text class="label" [attr.x]="line.endX + 19" [attr.y]="line.labelY + 4">
+          {{ line.name }}
+        </text>
+      }
+
+      @if (readout(); as at) {
+        @for (value of at.values; track value.name) {
+          <circle
+            class="dot"
+            r="4"
+            [attr.cx]="at.x"
+            [attr.cy]="value.y"
+            [attr.fill]="value.color"
+          />
+        }
+      }
+    </svg>
+
+    @if (months().length === 0) {
+      <p class="empty">Let time pass to draw this chart.</p>
+    }
+
+    @if (readout(); as at) {
+      <div class="tooltip" [class.flipped]="at.flipped" [style.left.px]="at.x" aria-live="polite">
+        <strong>{{ at.date }}</strong>
+        @for (value of at.values; track value.name) {
+          <div>
+            <span class="key" [style.background]="value.color"></span>
+            <b>{{ value.text }}</b>
+            <span class="name">{{ value.name }}</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <details>
+    <summary>Table</summary>
+    <div class="table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            @for (item of series(); track item.name) {
+              <th scope="col">{{ item.name }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.date) {
+            <tr>
+              <th scope="row">{{ row.date }}</th>
+              @for (value of row.values; track $index) {
+                <td>{{ value }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>

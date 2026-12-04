@@ -1,0 +1,149 @@
+:host {
+  --entity: var(--accent-money);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+
+.date {
+  margin: 0;
+  font-size: var(--ui-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.buttons ui-action-button {
+  min-width: 96px;
+}
+
+.experiment {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+select {
+  height: 34px;
+  max-width: 100%;
+  border: 1px solid var(--ui-rule);
+  border-radius: 6px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+}
+
+select:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--gold-500);
+  outline-offset: 2px;
+}
+
+.watch {
+  margin: var(--ui-space-3) 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-left: 3px solid var(--entity);
+  background: var(--ui-surface-sunken);
+}
+
+.gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-3) var(--ui-space-4);
+  margin: 0 0 var(--ui-space-3);
+}
+
+.gap > div {
+  flex: 1 1 200px;
+}
+
+dt,
+.note {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+}
+
+dd {
+  margin: 0;
+}
+
+dd:not(.note) {
+  font-size: var(--ui-text-lg);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.story {
+  display: grid;
+  gap: var(--ui-space-4);
+}
+
+@media (min-width: 700px) {
+  .story {
+    grid-template-columns: 250px minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin-top: var(--ui-space-1);
+  font-size: var(--ui-text-sm);
+}
+
+output {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type='range'] {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 2px 0;
+  accent-color: var(--entity);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+}
+
+.how {
+  margin-top: var(--ui-space-2);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.how summary {
+  cursor: pointer;
+}
+
+.how p {
+  max-width: 90ch;
+  margin: var(--ui-space-1) 0 0;
+}

@@ -15,15 +15,17 @@
   <ui-data-row label="Total" [value]="liabilitiesAndEquity()" [total]="true" />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Interest earned">
-  <ui-data-row label="Not yet spent" [value]="sim.bank().undistributedIncome" />
+<ui-ledger-panel heading="Income">
+  <ui-data-row label="Earned, last 12 months" [value]="sim.lastYear().bankIncome" />
+  <ui-data-row label="Spent, last 12 months" [value]="sim.lastYear().bankSpent" />
+  <ui-data-row label="Retained, not yet spent" [value]="sim.bank().undistributedIncome" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Bank spending">
   <ui-action-button
     label="Spend income at business"
     hint="Wages, rent and dividends put the money back into circulation"
-    [disabled]="sim.bank().undistributedIncome === 0"
+    [disabled]="sim.bank().undistributedIncome <= 0"
     (pressed)="sim.payOutBankIncome()"
   />
 </div>

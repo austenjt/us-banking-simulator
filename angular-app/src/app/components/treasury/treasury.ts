@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { TBillHolder } from '../../models/simulation.models';
 import { SimulationService } from '../../services/simulation.service';
 import { ActionButton } from '../../ui/action-button';
@@ -14,6 +14,12 @@ import { LedgerPanel } from '../../ui/ledger-panel';
 })
 export class Treasury {
   protected sim = inject(SimulationService);
+
+  /** Spending and interest not covered by taxes and the Fed. Negative is a surplus. */
+  protected readonly deficit = computed(() => {
+    const year = this.sim.lastYear();
+    return year.governmentSpending + year.billInterest - year.taxes - year.remitted;
+  });
 
   protected readonly holders: { id: TBillHolder; label: string }[] = [
     { id: 1, label: "Customer 1's" },

@@ -5,6 +5,7 @@ import { Customer } from '../components/customer/customer';
 import { FederalReserve } from '../components/federal-reserve/federal-reserve';
 import { MoneySupply } from '../components/money-supply/money-supply';
 import { PrimaryDealer } from '../components/primary-dealer/primary-dealer';
+import { Timeline } from '../components/timeline/timeline';
 import { TransactionLog } from '../components/transaction-log/transaction-log';
 import { Treasury } from '../components/treasury/treasury';
 
@@ -74,6 +75,14 @@ export class TreasuryPanel extends OpenUiAdapter {}
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class MoneySupplyPanel extends OpenUiAdapter {}
+
+@Component({
+  selector: 'app-openui-time-panel',
+  imports: [Timeline],
+  template: '<app-timeline />',
+  changeDetection: ChangeDetectionStrategy.Eager,
+})
+export class TimePanel extends OpenUiAdapter {}
 
 @Component({
   selector: 'app-openui-log-panel',

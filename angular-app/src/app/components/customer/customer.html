@@ -13,7 +13,7 @@
 
 <p class="payment">
   @if (customer().loanLiabilities > 0) {
-    Fixed {{ rate }}% a year. Next payment: {{ payment() }}.
+    Fixed {{ rate }}% a year. Due next month: {{ payment() }}.
   } @else {
     No loan to repay.
   }
@@ -48,10 +48,10 @@
   <span class="actions-heading">Borrowing</span>
   <ui-action-button label="Request mortgage" (pressed)="sim.requestPropertyLoan(customerId())" />
   <ui-action-button
-    label="Make loan payment"
-    hint="Pays a year of interest and $1,000 of principal"
+    label="Prepay $1,000"
+    hint="Pays off principal early. Monthly payments are taken as time passes."
     [disabled]="customer().loanLiabilities === 0"
-    (pressed)="sim.makeLoanPayment(customerId())"
+    (pressed)="sim.prepayLoan(customerId())"
   />
 </div>
 

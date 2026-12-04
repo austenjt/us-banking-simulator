@@ -1,10 +1,18 @@
-import { Component, ElementRef, ViewChild, effect, inject } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  ViewChild,
+  effect,
+  inject,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { SimulationService } from '../../services/simulation.service';
 
 @Component({
   selector: 'app-transaction-log',
   imports: [],
   templateUrl: './transaction-log.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './transaction-log.css',
 })
 export class TransactionLog {

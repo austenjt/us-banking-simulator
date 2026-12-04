@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "angular-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "angular-app", "start"],
+      "port": 4200
+    }
+  ]
+}

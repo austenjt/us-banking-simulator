@@ -1,33 +1,25 @@
 <h3>Federal Reserve</h3>
+<p class="role">
+  Creates reserves as accounting entries. Prohibited from buying T-bills directly from the Treasury
+  (Federal Reserve Act §14), so it trades only with primary dealers.
+</p>
 
-<p class="note">Creates reserves as accounting entries ex nihilo. Prohibited from buying T-Bills directly from Treasury (Federal Reserve Act §14). Conducts OMO exclusively in the secondary market via Primary Dealers.</p>
+<ui-ledger-panel heading="Assets">
+  <ui-data-row
+    [label]="'T-bills (' + sim.fed().tBillAssets + ')'"
+    [value]="sim.fed().tBillAssets * 1000"
+  />
+  <ui-data-row label="Discount window loans" [value]="sim.fed().discountWindowLoans" />
+</ui-ledger-panel>
 
-<div class="ledger-panel assets-panel">
-  <div class="panel-label">Assets</div>
-  <div class="data-row">
-    <span class="label">T-Bills (SOMA portfolio)</span>
-    <span class="value neutral">{{ sim.fed().tBillAssets }}</span>
-  </div>
-  <div class="data-row">
-    <span class="label">Discount Window Loans</span>
-    <span class="value">${{ sim.fed().discountWindowLoans }}</span>
-  </div>
-</div>
+<ui-ledger-panel heading="Liabilities">
+  <ui-data-row label="Reserve balances" [value]="sim.fedReserveBalances()" />
+  <ui-data-row label="Treasury General Account" [value]="sim.treasury().tga" />
+</ui-ledger-panel>
 
-<div class="ledger-panel liabilities-panel">
-  <div class="panel-label liabilities">Liabilities</div>
-  <div class="data-row">
-    <span class="label">Bank Reserve Balances</span>
-    <span class="value negative">${{ sim.fedReserveBalances().toFixed(2) }}</span>
-  </div>
-  <div class="data-row">
-    <span class="label">Treasury TGA</span>
-    <span class="value negative">${{ sim.treasury().tga }}</span>
-  </div>
-</div>
-
-<div class="policy-card">
-  <div class="policy-label">Interest on Reserve Balances</div>
-  <div class="policy-rate">{{ sim.fed().iorb }}<span class="pct">%</span></div>
-  <div class="policy-sub">All bank reserves earn this rate. Sets the floor on overnight lending rates. The primary monetary policy lever since 2008.</div>
-</div>
+<ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb + '%'">
+  <p class="detail">
+    All bank reserves earn this rate. It sets the floor on overnight lending rates and has been the
+    main monetary policy lever since 2008.
+  </p>
+</ui-policy-card>

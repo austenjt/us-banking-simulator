@@ -1,13 +1,36 @@
-import { Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { SimulationService } from '../../services/simulation.service';
+import { ActionButton } from '../../ui/action-button';
+import { DataRow } from '../../ui/data-row';
+import { LedgerPanel } from '../../ui/ledger-panel';
+import { PolicyCard } from '../../ui/policy-card';
 
 @Component({
   selector: 'app-bank-branch',
-  imports: [],
+  imports: [ActionButton, DataRow, LedgerPanel, PolicyCard],
   templateUrl: './bank-branch.html',
-  styleUrl: './bank-branch.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
+  styleUrls: ['../../ui/panel.css', './bank-branch.css'],
 })
 export class BankBranch {
   protected sim = inject(SimulationService);
-  protected Math = Math;
+
+  /** T-bills at face value: whatever total assets holds beyond reserves and loans. */
+  protected readonly tBillValue = computed(() => {
+    const bank = this.sim.bank();
+    return this.sim.bankTotalAssets() - bank.reserveBalance - bank.loanAssets;
+  });
+
+  protected readonly liabilitiesAndEquity = computed(() => {
+    const bank = this.sim.bank();
+    return bank.depositLiabilities + bank.discountWindowDebt + this.sim.bankEquity();
+  });
+
+  protected readonly belowMinimum = computed(
+    () => this.sim.bankCapitalRatio() < this.sim.minCapitalRatio(),
+  );
+
+  protected percent(value: number): number {
+    return Math.min(Math.max(value, 0), 100);
+  }
 }

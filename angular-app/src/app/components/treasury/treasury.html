@@ -1,32 +1,23 @@
 <h3>US Treasury</h3>
+<p class="role">
+  The Treasury General Account rises when T-bills are sold and falls when the government spends,
+  which puts reserves back into the banking system.
+</p>
 
-<div class="ledger-panel liabilities-panel">
-  <div class="panel-label liabilities">Liabilities</div>
-  <div class="data-row">
-    <span class="label">T-Bills Outstanding</span>
-    <span class="value negative">{{ sim.treasury().tBillsOutstanding }}</span>
-  </div>
-  <div class="data-row">
-    <span class="label">Face Value</span>
-    <span class="value negative">${{ sim.treasury().tBillsOutstanding * 1000 }}</span>
-  </div>
-</div>
+<ui-ledger-panel heading="Assets">
+  <ui-data-row label="Treasury General Account" [value]="sim.treasury().tga" />
+  <ui-data-row label="Unsold T-bills" format="count" [value]="sim.treasury().tBillsInventory" />
+</ui-ledger-panel>
 
-<div class="ledger-panel assets-panel">
-  <div class="panel-label">Assets</div>
-  <div class="data-row">
-    <span class="label">T-Bills (inventory)</span>
-    <span class="value neutral">{{ sim.treasury().tBillsInventory }}</span>
-  </div>
-  <div class="tga-card">
-    <div class="tga-label">TGA Balance at Fed</div>
-    <div class="tga-value">${{ sim.treasury().tga }}</div>
-  </div>
-</div>
+<ui-ledger-panel heading="Liabilities">
+  <ui-data-row
+    [label]="'T-bills issued (' + sim.treasury().tBillsOutstanding + ')'"
+    [value]="sim.nationalDebt()"
+  />
+</ui-ledger-panel>
 
-<p class="note">TGA&uarr; when T-Bills are sold at auction. TGA&darr; when the government spends. Spending injects reserves back into the banking system (fiscal channel).</p>
-
-<div class="buttons">
-  <button (click)="sim.createTBill()">Create T-Bill (add to inventory)</button>
-  <button class="btn-spend" (click)="sim.treasurySpend()">Spend $1,000 from TGA → Customer 1</button>
+<div class="actions stacked" role="group" aria-label="Operations">
+  <span class="actions-heading">Operations</span>
+  <ui-action-button label="Create T-bill" (pressed)="sim.createTBill()" />
+  <ui-action-button label="Spend $1,000 to Customer 1" (pressed)="sim.treasurySpend()" />
 </div>

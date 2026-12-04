@@ -1,0 +1,74 @@
+import { Type } from '@angular/core';
+import { createLibrary, defineComponent } from '@openuidev/angular-lang';
+import * as z from 'zod/v4';
+import { Dashboard, Stack } from './layout';
+import {
+  BankPanel,
+  CustomerPanel,
+  DealerPanel,
+  FedPanel,
+  LogPanel,
+  MoneySupplyPanel,
+  TreasuryPanel,
+} from './panels';
+
+const panel = (name: string, description: string, component: Type<unknown>) =>
+  defineComponent({ name, description, props: z.object({}), component });
+
+const customerPanel = defineComponent({
+  name: 'CustomerPanel',
+  description: 'Balance sheet and actions of one bank customer.',
+  props: z.object({ customerId: z.number().describe('1 or 2') }),
+  component: CustomerPanel,
+});
+const bankPanel = panel('BankPanel', 'Balance sheet and actions of the bank.', BankPanel);
+const dealerPanel = panel('DealerPanel', 'Holdings and trades of the primary dealer.', DealerPanel);
+const fedPanel = panel('FedPanel', 'Balance sheet and policy rate of the Fed.', FedPanel);
+const treasuryPanel = panel('TreasuryPanel', 'The US Treasury and its operations.', TreasuryPanel);
+const moneySupplyPanel = panel(
+  'MoneySupplyPanel',
+  'Money, reserve and debt totals.',
+  MoneySupplyPanel,
+);
+const logPanel = panel('LogPanel', 'Ledger of every transaction.', LogPanel);
+
+const entityPanels = [
+  customerPanel.ref,
+  bankPanel.ref,
+  dealerPanel.ref,
+  fedPanel.ref,
+  treasuryPanel.ref,
+  moneySupplyPanel.ref,
+] as const;
+
+const stack = defineComponent({
+  name: 'Stack',
+  description: 'Panels stacked in one column.',
+  props: z.object({ panels: z.array(z.union(entityPanels)) }),
+  component: Stack,
+});
+
+const dashboardComponent = defineComponent({
+  name: 'Dashboard',
+  description: 'Grid of panels above the transaction ledger.',
+  props: z.object({
+    panels: z.array(z.union([...entityPanels, stack.ref])),
+    ledger: logPanel.ref,
+  }),
+  component: Dashboard,
+});
+
+export const library = createLibrary({
+  components: [
+    dashboardComponent,
+    stack,
+    customerPanel,
+    bankPanel,
+    dealerPanel,
+    fedPanel,
+    treasuryPanel,
+    moneySupplyPanel,
+    logPanel,
+  ],
+  root: 'Dashboard',
+});

@@ -8,6 +8,9 @@ export interface Experiment {
   policyRate?: number; // rate on reserves to start with, if not the opening one
 }
 
+/** The behaviour shared by experiments that do not say otherwise. */
+const USUAL = { jobLoss: false, homeValue: 70, depositInsurance: true };
+
 export const EXPERIMENTS: readonly Experiment[] = [
   {
     id: 'typical',
@@ -17,6 +20,7 @@ export const EXPERIMENTS: readonly Experiment[] = [
       'income. Total debt climbs, and money climbs with it, but more slowly. Once the dealer has ' +
       'no money left for new T-bills, the Fed ends up holding them.',
     settings: {
+      ...USUAL,
       newBorrowing: 8,
       repayment: 5,
       saving: 5,
@@ -32,6 +36,7 @@ export const EXPERIMENTS: readonly Experiment[] = [
       'Every dollar of income is spent again and new loans only replace repaid ones. Interest is ' +
       'paid month after month while debt stays flat: interest alone does not force debt to grow.',
     settings: {
+      ...USUAL,
       newBorrowing: 5,
       repayment: 5,
       saving: 0,
@@ -45,9 +50,11 @@ export const EXPERIMENTS: readonly Experiment[] = [
     name: 'Everyone repays',
     watch:
       'Nobody takes a new loan and mortgages are paid down fast. Private debt falls, but money ' +
-      'falls with it: wages shrink and payments are missed. Tax revenue shrinks until it no longer ' +
-      'covers the interest on government debt, which then grows.',
+      'falls with it: wages shrink, payments are missed and after seven years a borrower loses ' +
+      'their home. Tax revenue shrinks until it no longer covers the interest on government debt, ' +
+      'which then grows.',
     settings: {
+      ...USUAL,
       newBorrowing: 0,
       repayment: 25,
       saving: 0,
@@ -61,9 +68,11 @@ export const EXPERIMENTS: readonly Experiment[] = [
     name: 'Bank keeps its income',
     watch:
       'The bank spends none of the interest it earns. Money drains into bank equity, wages shrink ' +
-      'and after about ten years payments are missed. Then set new borrowing to 13% and go back ' +
-      'to month 0: money holds up, but only because debt more than doubles in ten years.',
+      'and after about ten years both borrowers default; the bank has kept enough to absorb it. ' +
+      'Then set new borrowing to 13% and go back to month 0: money holds up, but only because ' +
+      'debt more than doubles in ten years.',
     settings: {
+      ...USUAL,
       newBorrowing: 5,
       repayment: 5,
       saving: 0,
@@ -79,6 +88,7 @@ export const EXPERIMENTS: readonly Experiment[] = [
       'The government spends no more than it takes in, so its debt stops growing. All new money ' +
       'now has to come from private borrowing.',
     settings: {
+      ...USUAL,
       newBorrowing: 8,
       repayment: 5,
       saving: 5,
@@ -94,6 +104,7 @@ export const EXPERIMENTS: readonly Experiment[] = [
       'Private borrowing stops. The Treasury runs a larger deficit and the Fed ends up holding the ' +
       'new bills: government debt replaces private debt and keeps money from collapsing.',
     settings: {
+      ...USUAL,
       newBorrowing: 0,
       repayment: 10,
       saving: 5,
@@ -111,6 +122,29 @@ export const EXPERIMENTS: readonly Experiment[] = [
       'interest on its other bills.',
     policyRate: 5.4,
     settings: {
+      ...USUAL,
+      newBorrowing: 8,
+      repayment: 5,
+      saving: 5,
+      bankSpending: 80,
+      deficit: 500,
+      fedBuysNewDebt: false,
+    },
+  },
+  {
+    id: 'jobloss',
+    name: 'A borrower loses their job',
+    watch:
+      'Customer 1 earns nothing, lives on savings, then misses payments. After six months behind, ' +
+      'the bank takes the home and cancels the loan. The loss is more than its capital, so it ' +
+      'fails: deposit insurance makes depositors whole and the government borrows to pay. Money ' +
+      'still drops, as savers buy the new T-bills. Go back to month 0 and untick deposit ' +
+      'insurance to see who pays instead, or value homes at 80% and watch the bank survive but ' +
+      'stop lending while it rebuilds capital.',
+    settings: {
+      ...USUAL,
+      jobLoss: true,
+      homeValue: 60,
       newBorrowing: 8,
       repayment: 5,
       saving: 5,

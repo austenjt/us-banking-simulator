@@ -33,3 +33,10 @@
   color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
 }
+
+.failed {
+  margin: var(--ui-space-2) 0 0;
+  color: var(--ui-loss);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}

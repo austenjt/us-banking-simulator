@@ -6,7 +6,8 @@ import { ActionButton } from '../../ui/action-button';
 import { formatValue } from '../../ui/format';
 import { ChartSeries, LineChart } from '../../ui/line-chart';
 
-type Behaviour = Exclude<keyof PolicySettings, 'fedBuysNewDebt'>;
+type Switch = 'fedBuysNewDebt' | 'jobLoss' | 'depositInsurance';
+type Behaviour = Exclude<keyof PolicySettings, Switch>;
 
 interface Slider {
   key: Behaviour;
@@ -23,6 +24,20 @@ const SLIDERS: Slider[] = [
   { key: 'saving', label: 'Take-home pay saved', min: 0, max: 50, step: 1, unit: 'percent' },
   { key: 'bankSpending', label: 'Bank income spent', min: 0, max: 100, step: 5, unit: 'percent' },
   { key: 'deficit', label: 'Deficit a month', min: -1000, max: 3000, step: 100, unit: 'dollars' },
+  {
+    key: 'homeValue',
+    label: 'Foreclosed home is worth',
+    min: 0,
+    max: 100,
+    step: 5,
+    unit: 'percent',
+  },
+];
+
+const SWITCHES: { key: Switch; label: string }[] = [
+  { key: 'fedBuysNewDebt', label: 'The Fed ends up holding new T-bills' },
+  { key: 'jobLoss', label: 'Customer 1 is out of work' },
+  { key: 'depositInsurance', label: 'Deposits are insured (FDIC)' },
 ];
 
 /** Time controls, experiments and the story of money against debt. */
@@ -38,6 +53,7 @@ export class Timeline {
 
   protected readonly experiments = EXPERIMENTS;
   protected readonly sliders = SLIDERS;
+  protected readonly switches = SWITCHES;
   protected readonly maxMonths = MAX_MONTHS;
   protected readonly dateOf = simDate;
 
@@ -97,8 +113,8 @@ export class Timeline {
     this.sim.updateSettings({ [key]: Number((event.target as HTMLInputElement).value) });
   }
 
-  protected toggleFed(event: Event): void {
-    this.sim.updateSettings({ fedBuysNewDebt: (event.target as HTMLInputElement).checked });
+  protected toggle(key: Switch, event: Event): void {
+    this.sim.updateSettings({ [key]: (event.target as HTMLInputElement).checked });
   }
 
   protected choose(event: Event): void {

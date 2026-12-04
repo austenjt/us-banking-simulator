@@ -54,8 +54,8 @@ describe('SimulationService', () => {
       sim.primaryDealer().tBills + sim.bank().tBills + sim.fed().tBillAssets + sum((c) => c.tBills),
     );
     expect(sim.fedTotalAssets()).toBe(sim.fedTotalLiabilities());
-    // Bank equity only moves with interest earned and spent.
-    expect(sim.bankEquity() - sim.bank().undistributedIncome).toBe(12000);
+    // Bank equity is what the owners put in plus income kept, less losses.
+    expect(sim.bankEquity()).toBe(sim.bank().paidInCapital + sim.bank().undistributedIncome);
 
     for (const balance of [
       sim.bank().reserveBalance,
@@ -64,7 +64,7 @@ describe('SimulationService', () => {
       sim.treasury().tga,
       sim.treasury().tBillsInventory,
       sim.bank().loanAssets,
-      sim.bank().undistributedIncome,
+      sim.bank().foreclosedProperty,
       ...customers.flatMap((c) => [c.deposits, c.cash]),
     ]) {
       expect(balance).toBeGreaterThanOrEqual(0);
@@ -450,6 +450,83 @@ describe('SimulationService', () => {
     });
   });
 
+  describe('defaults', () => {
+    it('cancels debt without destroying money when the bank can absorb the loss', () => {
+      sim.defaultOnLoan(2);
+
+      expect(customer(2)).toMatchObject({ deposits: 8000, loanLiabilities: 0, properties: 0 });
+      expect(sim.totalPrivateDebt()).toBe(50000);
+      expect(sim.m1()).toBe(108000);
+      expect(sim.bankEquity()).toBe(3000);
+      expect(sim.bank()).toMatchObject({ foreclosedProperty: 21000, failures: 0 });
+      expect(lastLog()).toMatch(/Customer 2 defaulted.*\$9,000 came out/);
+      expectConsistentBooks();
+    });
+
+    it('closes the bank when the loss is too big, and the government pays to reopen it', () => {
+      sim.defaultOnLoan(1);
+
+      expect(sim.bank()).toMatchObject({ failures: 1, undistributedIncome: 0 });
+      expect(sim.bankEquity()).toBeGreaterThanOrEqual(9000);
+      expect(customer(1).deposits).toBe(10000);
+      // Thirteen new T-bills cover the $12,392 that deposit insurance paid.
+      expect(sim.nationalDebt()).toBe(53000);
+      expect(sim.treasury().tga).toBe(608);
+      expect(sim.primaryDealer().deposits).toBe(27000);
+      expect(sim.log().map((e) => e.message).join()).toMatch(/failed.*No depositor lost a dollar/);
+      expectConsistentBooks();
+    });
+
+    it('takes the loss from deposits when they are not insured', () => {
+      sim.updateSettings({ depositInsurance: false });
+
+      sim.defaultOnLoan(1);
+
+      expect(sim.m1()).toBe(108000 - 11400);
+      expect(sim.nationalDebt()).toBe(40000);
+      expect(lastLog()).toMatch(/depositors lost \$11,400/);
+      expectConsistentBooks();
+    });
+
+    it('has nothing to default on without a loan', () => {
+      sim.defaultOnLoan(2);
+
+      expectDenied(() => sim.defaultOnLoan(2), /no loan to default on/);
+    });
+
+    it('refuses a new mortgage after a foreclosure', () => {
+      sim.defaultOnLoan(2);
+
+      expectDenied(() => sim.requestPropertyLoan(2), /bars a new one for 84 more months/);
+    });
+
+    it('refuses a mortgage to a borrower who is behind or out of work', () => {
+      sim.updateSettings({ jobLoss: true });
+      expectDenied(() => sim.requestPropertyLoan(1), /no wage/);
+
+      sim.customers.update((cs) => cs.map((c) => ({ ...c, monthsBehind: 2 })));
+      expectDenied(() => sim.requestPropertyLoan(2), /behind/);
+    });
+
+    it('pays no wage to a borrower who is out of work', () => {
+      sim.updateSettings({ jobLoss: true });
+
+      expectDenied(() => sim.depositPaycheck(1), /out of work/);
+    });
+
+    it('gives each default and failure its own dated ledger entry as months pass', () => {
+      sim.startExperiment('jobloss');
+
+      sim.step(36);
+
+      const entries = sim.log().filter((e) => /defaulted|bank failed/.test(e.message));
+      expect(entries.map((e) => e.time)).toEqual(['Y3 M05', 'Y3 M05']);
+      expect(sim.lastYear().insurancePaid).toBeGreaterThan(0);
+      expect(sim.lastYear().loanLosses).toBeGreaterThan(0);
+      expectConsistentBooks();
+    });
+  });
+
   describe('taxes', () => {
     it('destroys the deposit and moves reserves to the TGA', () => {
       sim.payTax(1);
@@ -727,6 +804,8 @@ describe('SimulationService', () => {
       () => sim.matureTBill('fed'),
       () => sim.prepayLoan(1),
       () => sim.prepayLoan(2),
+      () => random() < 0.05 && sim.defaultOnLoan(1),
+      () => random() < 0.05 && sim.defaultOnLoan(2),
       () => sim.payOutBankIncome(),
       () => sim.payTax(1),
       () => sim.payTax('business'),

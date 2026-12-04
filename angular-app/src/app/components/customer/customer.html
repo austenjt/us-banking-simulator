@@ -17,6 +17,19 @@
   } @else {
     No loan to repay.
   }
+  @if (customerId() === 1 && sim.settings().jobLoss) {
+    <span class="trouble">Out of work: no wage.</span>
+  }
+  @if (customer().monthsBehind > 0) {
+    <span class="trouble">
+      Behind {{ customer().monthsBehind }} of {{ monthsToForeclosure }} months before foreclosure.
+    </span>
+  }
+  @if (customer().barredMonths > 0) {
+    <span class="trouble">
+      Foreclosed: no new mortgage for {{ customer().barredMonths }} months.
+    </span>
+  }
 </p>
 
 <div class="actions" role="group" aria-label="Everyday banking">
@@ -52,6 +65,12 @@
     hint="Pays off principal early. Monthly payments are taken as time passes."
     [disabled]="customer().loanLiabilities === 0"
     (pressed)="sim.prepayLoan(customerId())"
+  />
+  <ui-action-button
+    label="Default on loan"
+    hint="The bank takes the home and writes off whatever the home does not cover"
+    [disabled]="customer().loanLiabilities === 0"
+    (pressed)="sim.defaultOnLoan(customerId())"
   />
 </div>
 

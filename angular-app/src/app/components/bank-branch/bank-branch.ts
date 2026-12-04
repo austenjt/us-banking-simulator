@@ -15,10 +15,12 @@ import { PolicyCard } from '../../ui/policy-card';
 export class BankBranch {
   protected sim = inject(SimulationService);
 
-  /** T-bills at face value: whatever total assets holds beyond reserves and loans. */
+  /** T-bills at face value: whatever total assets holds beyond everything else. */
   protected readonly tBillValue = computed(() => {
     const bank = this.sim.bank();
-    return this.sim.bankTotalAssets() - bank.reserveBalance - bank.loanAssets;
+    return (
+      this.sim.bankTotalAssets() - bank.reserveBalance - bank.loanAssets - bank.foreclosedProperty
+    );
   });
 
   protected readonly liabilitiesAndEquity = computed(() => {

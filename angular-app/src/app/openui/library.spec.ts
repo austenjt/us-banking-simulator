@@ -134,6 +134,22 @@ describe('OpenUI panels', () => {
     expect(sim.settings().deficit).toBe(1200);
   });
 
+  it('forecloses from the customer card and switches behaviour from the time panel', async () => {
+    const { fixture, sim, panel, press } = await render();
+
+    await press(panel('app-customer', 1), 'Default on loan');
+
+    expect(panel('app-customer', 1).textContent).toContain('no new mortgage for 84 months');
+    expect(panel('app-bank-branch').textContent).toContain('$21,000');
+
+    const box = panel('app-timeline').querySelector<HTMLInputElement>('input[name="jobLoss"]')!;
+    box.click();
+    await fixture.whenStable();
+
+    expect(sim.settings().jobLoss).toBe(true);
+    expect(panel('app-customer', 0).textContent).toContain('Out of work');
+  });
+
   it('hides the sliders and charts on request', async () => {
     const { panel, press } = await render();
     const time = panel('app-timeline');

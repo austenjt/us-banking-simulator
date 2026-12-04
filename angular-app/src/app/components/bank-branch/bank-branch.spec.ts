@@ -70,11 +70,23 @@ describe('BankBranch', () => {
     await fixture.whenStable();
 
     expect(amount('Earned, last 12 months')).toBe('$531');
-    expect(amount('Retained, not yet spent')).toBe('$531');
+    expect(amount('Retained earnings')).toBe('$531');
 
     await press('Spend income at business');
 
-    expect(amount('Retained, not yet spent')).toBe('$0');
+    expect(amount('Retained earnings')).toBe('$0');
+  });
+
+  it('shows foreclosed property and says when the bank has failed', async () => {
+    const { fixture, element, sim, amount } = await render();
+
+    sim.defaultOnLoan(1);
+    await fixture.whenStable();
+
+    expect(amount('Foreclosed property')).toBe('$35,000');
+    expect(amount('T-bills (10)')).toBe('$10,000');
+    expect(amount('Total assets')).toBe(amount('Total'));
+    expect(element.querySelector('.failed')!.textContent).toContain('failed once');
   });
 
   it('warns when the leverage ratio is below the minimum', async () => {

@@ -45,6 +45,11 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
 - The Federal Reserve's rate on reserves (default 3.90%) can be changed at any time. The Fed's own
   holdings keep paying 3.90%, so a higher rate leaves it with losses, booked as a deferred asset
 - The bank, the Fed and the Treasury show what they earned and spent over the last twelve months
+- Borrowers default: six months behind (or a click) and the bank forecloses, cancelling the debt,
+  keeping the home and taking the rest as a loss. A foreclosed borrower gets no mortgage for seven
+  years
+- A bank with equity of 2% of its assets or less fails and is reopened. With deposit insurance the
+  government pays, sparing deposits up to $250,000; without it, depositors take the loss
 - The opening balance sheets balance, and every opening dollar traces back to a debt: $80,000 of
   mortgages and $40,000 of T-bills, of which the Fed holds $30,000 against the bank's reserves
 - A business pays the customers' wages and earns the money back when they shop there
@@ -81,7 +86,10 @@ monthly rules are in [`engine.ts`](angular-app/src/app/simulation/engine.ts).
 
 Known issues:
 
-1. Loans cannot default: a borrower who misses a payment only gets no new loan that month
+1. Foreclosed homes stay on the bank's books; they are never sold, rented or revalued
 2. No prices, inflation or growth in output, so every amount is nominal
-3. There is one bank, so payments between customers never move reserves
+3. There is one bank, so payments between customers never move reserves, and there are no bank runs
 4. T-bills have no term or discount: they pay interest monthly and are rolled over
+5. Deposit insurance is paid by the government borrowing, and reopens the bank with 8% capital or
+   so. The real FDIC fund is built from premiums on banks, with a credit line at the Treasury, and
+   usually sells a failed bank to another one

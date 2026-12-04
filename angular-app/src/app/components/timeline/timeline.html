@@ -96,14 +96,17 @@
           />
         </label>
       }
-      <label class="check">
-        <input
-          type="checkbox"
-          [checked]="sim.settings().fedBuysNewDebt"
-          (change)="toggleFed($event)"
-        />
-        <span>The Fed ends up holding new T-bills</span>
-      </label>
+      @for (item of switches; track item.key) {
+        <label class="check">
+          <input
+            type="checkbox"
+            [name]="item.key"
+            [checked]="sim.settings()[item.key]"
+            (change)="toggle(item.key, $event)"
+          />
+          <span>{{ item.label }}</span>
+        </label>
+      }
     </fieldset>
 
     <ui-line-chart
@@ -124,11 +127,12 @@
     <summary>What happens in a month</summary>
     <p>
       The business pays out a tenth of its deposit as wages. Customers pay 20% tax, make their loan
-      payment (6% interest plus principal) and spend what they do not save. The Fed pays interest on
-      reserves and sends any profit to the Treasury. The bank spends part of its income. The
-      government spends enough to reach the chosen deficit, sells or retires T-bills to match, and
-      new loans are made and spent. The model has no prices, growth or defaults: a borrower who
-      misses a payment simply gets no new loan that month.
+      payment (6% interest plus principal) and spend what they do not save. A borrower six months
+      behind loses their home: the loan is cancelled and the bank takes the loss. The Fed pays
+      interest on reserves and sends any profit to the Treasury. The bank spends part of its income,
+      unless it is short of capital. The government spends enough to reach the chosen deficit. A
+      bank with equity of 2% of its assets or less is closed and reopened. T-bills are sold or
+      retired to match, and new loans are made and spent. The model has no prices or growth.
     </p>
   </details>
 }

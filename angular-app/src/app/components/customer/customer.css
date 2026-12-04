@@ -7,3 +7,9 @@
   color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
 }
+
+.trouble {
+  display: block;
+  color: var(--ui-loss);
+  font-weight: 600;
+}

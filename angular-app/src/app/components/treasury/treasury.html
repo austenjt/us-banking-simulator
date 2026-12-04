@@ -20,6 +20,7 @@
   <ui-data-row label="Received from the Fed" [value]="sim.lastYear().remitted" />
   <ui-data-row label="Spending" [value]="sim.lastYear().governmentSpending" />
   <ui-data-row label="Interest on T-bills" [value]="sim.lastYear().billInterest" />
+  <ui-data-row label="Deposit insurance" [value]="sim.lastYear().insurancePaid" />
   <ui-data-row label="Deficit" [value]="deficit()" [total]="true" />
 </ui-ledger-panel>
 

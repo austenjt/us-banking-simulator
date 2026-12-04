@@ -1,6 +1,29 @@
 import { Economy, MonthFlows, PolicySettings } from '../models/simulation.models';
-import { addFlows, emptyFlows, loanPaymentDue, snapshotOf, stepMonth } from './engine';
+import {
+  addFlows,
+  bankEquityOf,
+  coverTreasuryShortfall,
+  emptyFlows,
+  foreclose,
+  isFailing,
+  leverageRatioOf,
+  loanPaymentDue,
+  resolveFailure,
+  snapshotOf,
+  stepMonth,
+} from './engine';
 import { DEFAULT_SETTINGS, EXPERIMENTS } from './experiments';
+
+const customer = (id: number, deposits: number, loan: number) => ({
+  id,
+  deposits,
+  cash: 0,
+  loanLiabilities: loan,
+  properties: 1,
+  tBills: 0,
+  monthsBehind: 0,
+  barredMonths: 0,
+});
 
 const opening = (): Economy => ({
   fed: { tBillAssets: 30, discountWindowLoans: 0, deferredAsset: 0, iorb: 3.9 },
@@ -8,14 +31,14 @@ const opening = (): Economy => ({
     reserveBalance: 30000,
     loanAssets: 80000,
     tBills: 10,
+    foreclosedProperty: 0,
     depositLiabilities: 108000,
     discountWindowDebt: 0,
+    paidInCapital: 12000,
     undistributedIncome: 0,
+    failures: 0,
   },
-  customers: [
-    { id: 1, deposits: 10000, cash: 0, loanLiabilities: 50000, properties: 1, tBills: 0 },
-    { id: 2, deposits: 8000, cash: 0, loanLiabilities: 30000, properties: 1, tBills: 0 },
-  ],
+  customers: [customer(1, 10000, 50000), customer(2, 8000, 30000)],
   business: { deposits: 50000 },
   treasury: { tBillsOutstanding: 40, tBillsInventory: 0, tga: 0 },
   dealer: { tBills: 0, deposits: 40000 },
@@ -30,7 +53,8 @@ const expectBalanced = (economy: Economy, month: number) => {
   const equity =
     bank.reserveBalance +
     bank.loanAssets +
-    bank.tBills * 1000 -
+    bank.tBills * 1000 +
+    bank.foreclosedProperty -
     bank.depositLiabilities -
     bank.discountWindowDebt;
 
@@ -38,7 +62,7 @@ const expectBalanced = (economy: Economy, month: number) => {
     sum((c) => c.deposits) + business.deposits + dealer.deposits,
   );
   expect(bank.loanAssets, `loans, month ${month}`).toBe(sum((c) => c.loanLiabilities));
-  expect(equity - bank.undistributedIncome, `equity, month ${month}`).toBe(12000);
+  expect(equity, `equity, month ${month}`).toBe(bank.paidInCapital + bank.undistributedIncome);
   expect(
     fed.tBillAssets * 1000 + fed.discountWindowLoans + fed.deferredAsset,
     `Fed, month ${month}`,
@@ -52,6 +76,7 @@ const expectBalanced = (economy: Economy, month: number) => {
     dealer.deposits,
     treasury.tga,
     fed.deferredAsset,
+    bank.foreclosedProperty,
     ...customers.flatMap((c) => [c.deposits, c.loanLiabilities]),
   ]) {
     expect(Number.isInteger(balance) && balance >= 0, `balance ${balance}, month ${month}`).toBe(
@@ -150,13 +175,14 @@ describe('monthly engine', () => {
     expect(flows.missedPayments).toBeGreaterThan(0);
   });
 
-  it('drains money when the bank keeps its income, and lends no more to those in arrears', () => {
-    const { flows, totals } = run(settingsOf('hoard'), 180);
+  it('drains money when the bank keeps its income, until both borrowers default', () => {
+    const before = run(settingsOf('hoard'), 120);
+    const after = run(settingsOf('hoard'), 180);
 
-    expect(totals.privateDebt).toBe(80000);
-    expect(totals.money).toBeLessThan(40000);
-    expect(flows.missedPayments).toBeGreaterThan(0);
-    expect(flows.refusedLoans).toBeGreaterThan(0);
+    expect(before.totals.privateDebt).toBe(80000);
+    expect(before.totals.money).toBeLessThan(50000);
+    expect(after.flows).toMatchObject({ defaults: 2, bankFailures: 0 });
+    expect(after.totals.privateDebt).toBe(0);
   });
 
   it('holds money up against a hoarding bank only by more than doubling debt', () => {
@@ -225,6 +251,13 @@ describe('monthly engine', () => {
     expect(economy.bank.loanAssets).toBe(79667);
   });
 
+  it('pays nothing out while below the minimum leverage ratio', () => {
+    const { flows, economy } = stepMonth(opening(), DEFAULT_SETTINGS, 25);
+
+    expect(flows.bankSpent).toBe(0);
+    expect(economy.bank.undistributedIncome).toBe(flows.bankIncome);
+  });
+
   it('lends the bank what it needs when it would end a month short of reserves', () => {
     const start = opening();
     // Almost all of the reserves are in the TGA, and the month's taxes take the rest.
@@ -238,5 +271,131 @@ describe('monthly engine', () => {
     expect(economy.bank.reserveBalance).toBeGreaterThanOrEqual(0);
     expect(economy.bank.discountWindowDebt).toBe(flows.discountBorrowed);
     expectBalanced(economy, 1);
+  });
+});
+
+describe('defaults and bank failure', () => {
+  const jobLoss = settingsOf('jobloss');
+
+  it('cancels the debt and keeps the home, without touching any deposit', () => {
+    const economy = opening();
+
+    const event = foreclose(economy, 2, 70);
+
+    expect(event).toMatchObject({ loan: 30000, homeValue: 21000, loss: 9000 });
+    expect(economy.customers[1]).toMatchObject({
+      deposits: 8000,
+      loanLiabilities: 0,
+      properties: 0,
+      barredMonths: 84,
+    });
+    expect(economy.bank).toMatchObject({ loanAssets: 50000, foreclosedProperty: 21000 });
+    expect(bankEquityOf(economy.bank)).toBe(3000);
+    expect(isFailing(economy.bank)).toBe(false);
+    expectBalanced(economy, 0);
+  });
+
+  it('forecloses after six months behind, and counts down the bar on new loans', () => {
+    const start = opening();
+    start.customers[0].deposits = 0;
+    start.bank.depositLiabilities -= 10000;
+    start.dealer.deposits += 10000;
+    start.bank.depositLiabilities += 10000;
+
+    const five = run(jobLoss, 5, start);
+    const six = run(jobLoss, 1, five.economy);
+    const seven = run(jobLoss, 1, six.economy);
+
+    expect(five.economy.customers[0].monthsBehind).toBe(5);
+    expect(five.flows.defaults).toBe(0);
+    expect(six.flows.defaults).toBe(1);
+    expect(six.economy.customers[0]).toMatchObject({ loanLiabilities: 0, monthsBehind: 0 });
+    expect(seven.economy.customers[0].barredMonths).toBe(83);
+  });
+
+  it('starts counting again once a payment is made in full', () => {
+    const start = opening();
+    start.customers[0].monthsBehind = 5;
+
+    const { economy } = stepMonth(start, DEFAULT_SETTINGS, 8);
+
+    expect(economy.customers[0].monthsBehind).toBe(0);
+  });
+
+  it('closes a bank whose losses use up its capital and reopens it with deposits intact', () => {
+    let economy = opening();
+    for (let month = 1; month <= 60; month++) {
+      const result = stepMonth(economy, jobLoss, 8);
+      expectBalanced(result.economy, month);
+      if (result.events.length) {
+        expect(result.events.map((e) => e.type)).toEqual(['default', 'failure']);
+        expect(result.flows.insurancePaid).toBeGreaterThan(0);
+        expect(result.flows.depositorLosses).toBe(0);
+        expect(result.flows.billsIssued).toBeGreaterThan(5);
+        expect(result.economy.bank.failures).toBe(1);
+        expect(leverageRatioOf(result.economy.bank)).toBeGreaterThanOrEqual(8);
+        return;
+      }
+      economy = result.economy;
+    }
+    throw new Error('the bank never failed');
+  });
+
+  it('takes the money from depositors when deposits are not insured', () => {
+    const { flows, economy } = run({ ...jobLoss, depositInsurance: false }, 60, opening(), true);
+
+    expect(flows).toMatchObject({ bankFailures: 1, insurancePaid: 0 });
+    expect(flows.depositorLosses).toBeGreaterThan(5000);
+    expect(economy.bank.failures).toBe(1);
+  });
+
+  it('leaves a bank that survives a big loss unable to lend until it rebuilds', () => {
+    const { flows } = run({ ...jobLoss, homeValue: 80 }, 36, opening(), true);
+
+    expect(flows).toMatchObject({ defaults: 1, bankFailures: 0 });
+    expect(flows.refusedLoans).toBeGreaterThan(flows.newLoans / 2);
+  });
+
+  it('shares a loss only among deposits above the insured limit', () => {
+    const economy = opening();
+    // $350,000 more deposits for the business, backed by reserves the Fed created.
+    economy.business.deposits += 350000;
+    economy.bank.depositLiabilities += 350000;
+    economy.bank.reserveBalance += 350000;
+    economy.fed.tBillAssets += 350;
+    economy.treasury.tBillsOutstanding += 350;
+    foreclose(economy, 1, 0);
+
+    const event = resolveFailure(economy, true, 8);
+
+    // A $38,000 hole against $458,000 of deposits, of which $150,000 is uninsured.
+    expect(event.depositorLosses).toBe(12445);
+    expect(economy.business.deposits).toBe(400000 - 12445);
+    expect(economy.customers[0].deposits).toBe(10000);
+    expect(economy.dealer.deposits).toBe(40000);
+    coverTreasuryShortfall(economy, false);
+    expectBalanced(economy, 0);
+  });
+
+  it('splits an uninsured loss in whole dollars, in proportion to deposits', () => {
+    const economy = opening();
+    foreclose(economy, 1, 70);
+
+    const event = resolveFailure(economy, false, 8);
+
+    expect(event.depositorLosses).toBe(11400);
+    expect(bankEquityOf(economy.bank)).toBe(8400);
+    expect(economy.business.deposits).toBeGreaterThanOrEqual(50000 - 5278);
+    expect(economy.business.deposits).toBeLessThanOrEqual(50000 - 5277);
+    expectBalanced(economy, 0);
+  });
+
+  it('calls a bank failed at 2% equity or less', () => {
+    const bank = opening().bank;
+
+    bank.depositLiabilities = 117600;
+    expect(isFailing(bank)).toBe(true);
+    bank.depositLiabilities = 117599;
+    expect(isFailing(bank)).toBe(false);
   });
 });

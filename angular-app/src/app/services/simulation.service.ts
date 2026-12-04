@@ -4,6 +4,7 @@ import {
   BusinessState,
   CustomerState,
   Economy,
+  EconomyEvent,
   FedState,
   LogEntry,
   MonthFlows,
@@ -16,11 +17,20 @@ import {
 } from '../models/simulation.models';
 import {
   DISCOUNT_SPREAD,
+  INSURANCE_LIMIT,
+  MONTHS_TO_FORECLOSURE,
   MORTGAGE_RATE,
   TBILL_VALUE,
   addFlows,
+  bankAssetsOf,
+  bankEquityOf,
+  coverTreasuryShortfall,
   emptyFlows,
+  foreclose,
+  isFailing,
+  leverageRatioOf,
   loanPaymentDue,
+  resolveFailure,
   snapshotOf,
   stepMonth,
 } from '../simulation/engine';
@@ -53,14 +63,28 @@ const openingBank = (): BankState => ({
   reserveBalance: 30000,
   loanAssets: 80000,
   tBills: 10,
+  foreclosedProperty: 0,
   depositLiabilities: 108000,
   discountWindowDebt: 0,
+  paidInCapital: 12000,
   undistributedIncome: 0,
+  failures: 0,
+});
+
+const openingCustomer = (id: number, deposits: number, loan: number): CustomerState => ({
+  id,
+  deposits,
+  cash: 0,
+  loanLiabilities: loan,
+  properties: 1,
+  tBills: 0,
+  monthsBehind: 0,
+  barredMonths: 0,
 });
 
 const openingCustomers = (): CustomerState[] => [
-  { id: 1, deposits: 10000, cash: 0, loanLiabilities: 50000, properties: 1, tBills: 0 },
-  { id: 2, deposits: 8000, cash: 0, loanLiabilities: 30000, properties: 1, tBills: 0 },
+  openingCustomer(1, 10000, 50000),
+  openingCustomer(2, 8000, 30000),
 ];
 
 const openingBusiness = (): BusinessState => ({ deposits: 50000 });
@@ -123,28 +147,12 @@ export class SimulationService {
   /** Total reserve balances the Fed owes to the banking system (its liability). */
   readonly fedReserveBalances = computed(() => this.bank().reserveBalance);
 
-  readonly bankEquity = computed(() => {
-    const b = this.bank();
-    return (
-      b.reserveBalance +
-      b.loanAssets +
-      b.tBills * TBILL_VALUE -
-      b.depositLiabilities -
-      b.discountWindowDebt
-    );
-  });
+  readonly bankEquity = computed(() => bankEquityOf(this.bank()));
 
-  readonly bankTotalAssets = computed(() => {
-    const b = this.bank();
-    return b.reserveBalance + b.loanAssets + b.tBills * TBILL_VALUE;
-  });
+  readonly bankTotalAssets = computed(() => bankAssetsOf(this.bank()));
 
   /** The bank's leverage ratio: equity as a share of total assets, in percent. */
-  readonly bankCapitalRatio = computed(() => {
-    const assets = this.bankTotalAssets();
-    if (assets === 0) return 100;
-    return (this.bankEquity() / assets) * 100;
-  });
+  readonly bankCapitalRatio = computed(() => leverageRatioOf(this.bank()));
 
   readonly currencyInCirculation = computed(() =>
     this.customers().reduce((sum, c) => sum + c.cash, 0)
@@ -312,6 +320,15 @@ export class SimulationService {
     };
   }
 
+  private setEconomy(economy: Economy): void {
+    this.fed.set(economy.fed);
+    this.bank.set(economy.bank);
+    this.customers.set(economy.customers);
+    this.business.set(economy.business);
+    this.treasury.set(economy.treasury);
+    this.primaryDealer.set(economy.dealer);
+  }
+
   private currentSnapshot(): Snapshot {
     return snapshotOf(this.economy(), this.month(), this.pastFlows().at(-1) ?? emptyFlows());
   }
@@ -324,16 +341,16 @@ export class SimulationService {
     this.lockConstraint();
     for (let i = 0; i < count; i++) {
       const before = this.currentSnapshot();
-      const { economy, flows } = stepMonth(this.economy(), this.settings(), this.minCapitalRatio());
-      this.fed.set(economy.fed);
-      this.bank.set(economy.bank);
-      this.customers.set(economy.customers);
-      this.business.set(economy.business);
-      this.treasury.set(economy.treasury);
-      this.primaryDealer.set(economy.dealer);
+      const { economy, flows, events } = stepMonth(
+        this.economy(),
+        this.settings(),
+        this.minCapitalRatio()
+      );
+      this.setEconomy(economy);
       this.pastSnapshots.update(all => [...all, before]);
       this.pastFlows.update(all => [...all, flows]);
       this.month.update(m => m + 1);
+      events.forEach(event => this.logEvent(event));
       total = addFlows(total, flows);
     }
     return { months: count, flows: total };
@@ -418,6 +435,10 @@ export class SimulationService {
   /** The business pays wages from its deposit. Money changes hands; none is created. */
   depositPaycheck(customerId: number): void {
     this.lockConstraint();
+    if (customerId === 1 && this.settings().jobLoss) {
+      this.logTransaction(`Customer 1 is out of work, so there is no paycheck.`);
+      return;
+    }
     const paycheck = Math.floor(Math.random() * 2000) + 1000;
     if (this.business().deposits < paycheck) {
       this.logTransaction(
@@ -505,6 +526,11 @@ export class SimulationService {
    */
   requestPropertyLoan(customerId: number): void {
     this.lockConstraint();
+    const refusal = this.whyNotCreditworthy(customerId);
+    if (refusal) {
+      this.logTransaction(`Customer ${customerId} mortgage refused — ${refusal}.`);
+      return;
+    }
     const loanAmount = Math.floor(Math.random() * 20000) + 5000;
     const projectedRatio = this.leverageRatioAfterExpanding(loanAmount);
     const minCap = this.minCapitalRatio();
@@ -544,6 +570,63 @@ export class SimulationService {
     }
   }
 
+  private whyNotCreditworthy(customerId: number): string | null {
+    const customer = this.customers().find(c => c.id === customerId)!;
+    if (customer.barredMonths > 0) {
+      return `a foreclosure bars a new one for ${customer.barredMonths} more months`;
+    }
+    if (customer.monthsBehind > 0) return 'payments on the current loan are behind';
+    if (customerId === 1 && this.settings().jobLoss) return 'no wage to repay it from';
+    return null;
+  }
+
+  /** The borrower stops paying for good and the bank forecloses at once. */
+  defaultOnLoan(customerId: number): void {
+    this.lockConstraint();
+    if (this.customers().find(c => c.id === customerId)!.loanLiabilities === 0) {
+      this.logTransaction(`Customer ${customerId} has no loan to default on.`);
+      return;
+    }
+    const economy = structuredClone(this.economy());
+    const { homeValue, depositInsurance, fedBuysNewDebt } = this.settings();
+    const events: EconomyEvent[] = [foreclose(economy, customerId, homeValue)];
+    let billsIssued = 0;
+    if (isFailing(economy.bank)) {
+      events.push(resolveFailure(economy, depositInsurance, this.minCapitalRatio()));
+      billsIssued = coverTreasuryShortfall(economy, fedBuysNewDebt).billsIssued;
+    }
+    this.setEconomy(economy);
+    events.forEach(event => this.logEvent(event));
+    if (billsIssued > 0) {
+      this.logTransaction(`The Treasury sold ${billsIssued} new T-Bills to pay for it.`);
+    }
+  }
+
+  private logEvent(event: EconomyEvent): void {
+    if (event.type === 'default') {
+      this.logTransaction(
+        `Customer ${event.customerId} defaulted. The bank cancelled the ${dollars(event.loan)} ` +
+        `loan and took the home, worth ${dollars(event.homeValue)}: ${dollars(event.loss)} came out ` +
+        `of its equity. No deposit changed, so debt fell and money did not.`
+      );
+    } else if (event.insured) {
+      this.logTransaction(
+        `The bank failed: its losses used up its capital. Deposit insurance paid ` +
+        `${dollars(event.insurancePaid)}, from the government, to cover the hole and reopen the ` +
+        `bank with ${dollars(event.equity)} of capital. ` +
+        (event.depositorLosses > 0
+          ? `Deposits above ${dollars(INSURANCE_LIMIT)} lost ${dollars(event.depositorLosses)}.`
+          : `No depositor lost a dollar.`)
+      );
+    } else {
+      this.logTransaction(
+        `The bank failed. With no deposit insurance, depositors lost ` +
+        `${dollars(event.depositorLosses)} to cover the hole and reopen the bank with ` +
+        `${dollars(event.equity)} of capital. That money is gone.`
+      );
+    }
+  }
+
   /** What the next monthly payment on a customer's loan will be. */
   loanPayment(customerId: number): { interest: number; principal: number; total: number } {
     const owed = this.customers().find(c => c.id === customerId)!.loanLiabilities;
@@ -569,6 +652,7 @@ export class SimulationService {
       ...c,
       deposits: c.deposits - amount,
       loanLiabilities: c.loanLiabilities - amount,
+      monthsBehind: c.loanLiabilities === amount ? 0 : c.monthsBehind,
     }));
     this.bank.update(b => ({
       ...b,

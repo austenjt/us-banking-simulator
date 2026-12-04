@@ -15,10 +15,11 @@ import { LedgerPanel } from '../../ui/ledger-panel';
 export class Treasury {
   protected sim = inject(SimulationService);
 
-  /** Spending and interest not covered by taxes and the Fed. Negative is a surplus. */
+  /** Everything paid out that taxes and the Fed did not cover. Negative is a surplus. */
   protected readonly deficit = computed(() => {
     const year = this.sim.lastYear();
-    return year.governmentSpending + year.billInterest - year.taxes - year.remitted;
+    const paid = year.governmentSpending + year.billInterest + year.insurancePaid;
+    return paid - year.taxes - year.remitted;
   });
 
   protected readonly holders: { id: TBillHolder; label: string }[] = [

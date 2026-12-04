@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { SimulationService } from '../../services/simulation.service';
-import { MORTGAGE_RATE } from '../../simulation/engine';
+import { MONTHS_TO_FORECLOSURE, MORTGAGE_RATE } from '../../simulation/engine';
 import { ActionButton } from '../../ui/action-button';
 import { DataRow } from '../../ui/data-row';
 import { formatValue } from '../../ui/format';
@@ -18,6 +18,7 @@ export class Customer {
   protected sim = inject(SimulationService);
 
   protected readonly rate = MORTGAGE_RATE;
+  protected readonly monthsToForeclosure = MONTHS_TO_FORECLOSURE;
 
   protected readonly customer = computed(
     () => this.sim.customers().find((c) => c.id === this.customerId())!,

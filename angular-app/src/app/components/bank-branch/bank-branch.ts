@@ -30,7 +30,8 @@ export class BankBranch {
     () => this.sim.bankCapitalRatio() < this.sim.minCapitalRatio(),
   );
 
-  protected percent(value: number): number {
-    return Math.min(Math.max(value, 0), 100);
+  /** Where a leverage ratio falls along a gauge that runs from 0% to 25%, in percent of it. */
+  protected gaugePosition(ratio: number): number {
+    return Math.min(Math.max(ratio / 25, 0), 1) * 100;
   }
 }

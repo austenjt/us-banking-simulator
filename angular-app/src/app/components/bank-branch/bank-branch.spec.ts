@@ -29,8 +29,8 @@ describe('BankBranch', () => {
   it('shows a balance sheet whose two sides match', async () => {
     const { amount } = await render();
 
-    expect(amount('Total assets')).toBe('$80,000');
-    expect(amount('Total')).toBe('$80,000');
+    expect(amount('Total assets')).toBe('$120,000');
+    expect(amount('Total')).toBe('$120,000');
   });
 
   it('shows how much each changed row moved', async () => {
@@ -39,7 +39,7 @@ describe('BankBranch', () => {
 
     await press('Borrow $1,000');
 
-    expect(amount('Reserves at Fed')).toBe('$81,000');
+    expect(amount('Reserves at Fed')).toBe('$31,000');
     expect(delta('Reserves at Fed')).toBe('+$1,000');
     expect(delta('Discount window debt')).toBe('+$1,000');
     expect(delta('Deposits')).toBeNull();
@@ -56,11 +56,11 @@ describe('BankBranch', () => {
 
     await press('Buy T-bill');
 
-    expect(amount('T-bills (1)')).toBe('$1,000');
+    expect(amount('T-bills (11)')).toBe('$11,000');
 
     await press('Sell T-bill');
 
-    expect(sim.bank().tBills).toBe(0);
+    expect(sim.bank().tBills).toBe(10);
   });
 
   it('warns when the leverage ratio is below the minimum', async () => {

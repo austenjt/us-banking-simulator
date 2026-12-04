@@ -11,6 +11,14 @@
   <ui-data-row label="Loans" [value]="customer().loanLiabilities" />
 </ui-ledger-panel>
 
+<p class="payment">
+  @if (customer().loanLiabilities > 0) {
+    Fixed {{ rate }}% a year. Next payment: {{ payment() }}.
+  } @else {
+    No loan to repay.
+  }
+</p>
+
 <div class="actions" role="group" aria-label="Everyday banking">
   <span class="actions-heading">Everyday banking</span>
   <ui-action-button
@@ -23,7 +31,6 @@
     [disabled]="customer().deposits === 0"
     (pressed)="sim.shopAtBusiness(customerId())"
   />
-  <ui-action-button label="Request mortgage" (pressed)="sim.requestPropertyLoan(customerId())" />
   <ui-action-button
     label="Withdraw cash"
     [disabled]="customer().deposits === 0"
@@ -37,16 +44,28 @@
   />
 </div>
 
-<div class="actions" role="group" aria-label="TreasuryDirect">
-  <span class="actions-heading">TreasuryDirect</span>
+<div class="actions" role="group" aria-label="Borrowing">
+  <span class="actions-heading">Borrowing</span>
+  <ui-action-button label="Request mortgage" (pressed)="sim.requestPropertyLoan(customerId())" />
   <ui-action-button
-    label="Buy T-bill"
+    label="Make loan payment"
+    hint="Pays a year of interest and $1,000 of principal"
+    [disabled]="customer().loanLiabilities === 0"
+    (pressed)="sim.makeLoanPayment(customerId())"
+  />
+</div>
+
+<div class="actions" role="group" aria-label="Government">
+  <span class="actions-heading">Government</span>
+  <ui-action-button
+    label="Pay $1,000 tax"
     [disabled]="customer().deposits < 1000"
-    (pressed)="sim.customerBuyTBill(customerId())"
+    (pressed)="sim.payTax(customerId())"
   />
   <ui-action-button
-    label="Redeem T-bill"
-    [disabled]="customer().tBills === 0"
-    (pressed)="sim.customerSellTBill(customerId())"
+    label="Buy T-bill"
+    hint="Held until the US Treasury card matures it"
+    [disabled]="customer().deposits < 1000"
+    (pressed)="sim.customerBuyTBill(customerId())"
   />
 </div>

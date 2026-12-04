@@ -19,12 +19,12 @@ describe('FederalReserve', () => {
 
     await press('Buy T-bill from dealer');
 
-    expect(sim.fed().tBillAssets).toBe(81);
+    expect(sim.fed().tBillAssets).toBe(31);
     expect(sim.primaryDealer().tBills).toBe(0);
 
     await press('Sell T-bill to dealer');
 
-    expect(sim.fed().tBillAssets).toBe(80);
+    expect(sim.fed().tBillAssets).toBe(30);
     expect(sim.primaryDealer().tBills).toBe(1);
   });
 
@@ -45,7 +45,7 @@ describe('FederalReserve', () => {
     await fixture.whenStable();
 
     expect(sim.fed().iorb).toBe(5);
-    expect(sim.bank().reserveBalance).toBe(84000);
+    expect(sim.bank().reserveBalance).toBe(31500);
     expect(element.querySelector('ui-policy-card strong')!.textContent).toBe('5.00%');
   });
 });

@@ -6,49 +6,62 @@ import {
   FedState,
   LogEntry,
   PrimaryDealerState,
+  TBillHolder,
+  TaxParty,
   TreasuryState,
 } from '../models/simulation.models';
 
 const TBILL_VALUE = 1000;
 const DEFAULT_MIN_CAPITAL_RATIO = 8;
+const TAX_PAYMENT = 1000;
+const GOVERNMENT_PAYMENT = 1000;
+
+/** Fixed rate on mortgages, in percent a year. */
+export const MORTGAGE_RATE = 6;
+/** Principal repaid by each loan payment. */
+const PRINCIPAL_PAYMENT = 1000;
 
 // ── Opening balance sheets ───────────────────────────────────────────────────
-// Every opening dollar of reserves is matched by a Fed asset: the Fed holds
-// $80,000 of T-Bills, which is also the opening national debt.
+// Every opening dollar traces back to a debt. The bank's $120,000 of assets are
+// customer mortgages ($80,000), T-Bills ($10,000) and reserves ($30,000) that the
+// Fed created by holding $30,000 of T-Bills. National debt: $40,000.
 
 const openingFed = (): FedState => ({
-  tBillAssets: 80,
+  tBillAssets: 30,
   discountWindowLoans: 0,
   deferredAsset: 0,
   iorb: 3.9,
 });
 
-// Bank starts with lots of excess reserves (reflects post-QE reality).
-// depositLiabilities = customers (5000 + 3000) + business (10000) + dealer (20000).
-// Equity = reserveBalance - depositLiabilities = 80000 - 38000 = $42,000.
+// depositLiabilities = customers (10000 + 8000) + business (50000) + dealer (40000).
+// Equity = 120000 - 108000 = $12,000, a 10% leverage ratio, close to a real bank.
 const openingBank = (): BankState => ({
-  reserveBalance: 80000,
-  loanAssets: 0,
-  tBills: 0,
-  depositLiabilities: 38000,
+  reserveBalance: 30000,
+  loanAssets: 80000,
+  tBills: 10,
+  depositLiabilities: 108000,
   discountWindowDebt: 0,
+  undistributedIncome: 0,
 });
 
 const openingCustomers = (): CustomerState[] => [
-  { id: 1, deposits: 5000, cash: 0, loanLiabilities: 0, properties: 0, tBills: 0 },
-  { id: 2, deposits: 3000, cash: 0, loanLiabilities: 0, properties: 0, tBills: 0 },
+  { id: 1, deposits: 10000, cash: 0, loanLiabilities: 50000, properties: 1, tBills: 0 },
+  { id: 2, deposits: 8000, cash: 0, loanLiabilities: 30000, properties: 1, tBills: 0 },
 ];
 
-const openingBusiness = (): BusinessState => ({ deposits: 10000 });
+const openingBusiness = (): BusinessState => ({ deposits: 50000 });
 
 const openingTreasury = (): TreasuryState => ({
-  tBillsOutstanding: 80,
+  tBillsOutstanding: 40,
   tBillsInventory: 0,
   tga: 0,
 });
 
 // Primary dealers are not banks: their money is a deposit at a bank.
-const openingPrimaryDealer = (): PrimaryDealerState => ({ tBills: 0, deposits: 20000 });
+const openingPrimaryDealer = (): PrimaryDealerState => ({ tBills: 0, deposits: 40000 });
+
+const partyName = (party: TaxParty): string =>
+  party === 'business' ? 'Business' : `Customer ${party}`;
 
 @Injectable({ providedIn: 'root' })
 export class SimulationService {
@@ -174,6 +187,20 @@ export class SimulationService {
     this.customers.update(cs => cs.map(c => (c.id === id ? updater(c) : c)));
   }
 
+  private depositsOf(party: TaxParty): number {
+    return party === 'business'
+      ? this.business().deposits
+      : this.customers().find(c => c.id === party)!.deposits;
+  }
+
+  private changeDepositOf(party: TaxParty, amount: number): void {
+    if (party === 'business') {
+      this.business.update(b => ({ ...b, deposits: b.deposits + amount }));
+    } else {
+      this.updateCustomer(party, c => ({ ...c, deposits: c.deposits + amount }));
+    }
+  }
+
   /** Leverage ratio the bank would have after adding this much to its assets and deposits. */
   private leverageRatioAfterExpanding(amount: number): number {
     const assets = this.bankTotalAssets() + amount;
@@ -203,7 +230,11 @@ export class SimulationService {
       this.logTransaction(`No interest on reserves to pay at ${rate.toFixed(2)}%.`);
       return;
     }
-    this.bank.update(b => ({ ...b, reserveBalance: b.reserveBalance + interest }));
+    this.bank.update(b => ({
+      ...b,
+      reserveBalance: b.reserveBalance + interest,
+      undistributedIncome: b.undistributedIncome + interest,
+    }));
     this.fed.update(f => ({ ...f, deferredAsset: f.deferredAsset + interest }));
     this.logTransaction(
       `Fed paid the bank $${interest} interest on reserves (one year at ${rate.toFixed(2)}%). ` +
@@ -342,6 +373,71 @@ export class SimulationService {
     }
   }
 
+  /** What the next payment on a customer's loan costs: a year of interest plus some principal. */
+  loanPayment(customerId: number): { interest: number; principal: number; total: number } {
+    const owed = this.customers().find(c => c.id === customerId)!.loanLiabilities;
+    const interest = Math.round((owed * MORTGAGE_RATE) / 100);
+    const principal = Math.min(PRINCIPAL_PAYMENT, owed);
+    return { interest, principal, total: interest + principal };
+  }
+
+  /**
+   * Repaying principal destroys the loan and the deposit together. Interest also leaves the
+   * customer's deposit, and becomes bank equity until the bank spends it again.
+   */
+  makeLoanPayment(customerId: number): void {
+    this.lockConstraint();
+    const customer = this.customers().find(c => c.id === customerId)!;
+    if (customer.loanLiabilities === 0) {
+      this.logTransaction(`Customer ${customerId} has no loan to pay.`);
+      return;
+    }
+    const { interest, principal, total } = this.loanPayment(customerId);
+    if (customer.deposits < total) {
+      this.logTransaction(
+        `Customer ${customerId} loan payment of $${total} failed — insufficient deposits.`
+      );
+      return;
+    }
+    this.updateCustomer(customerId, c => ({
+      ...c,
+      deposits: c.deposits - total,
+      loanLiabilities: c.loanLiabilities - principal,
+    }));
+    this.bank.update(b => ({
+      ...b,
+      loanAssets: b.loanAssets - principal,
+      depositLiabilities: b.depositLiabilities - total,
+      undistributedIncome: b.undistributedIncome + interest,
+    }));
+    this.logTransaction(
+      `Customer ${customerId} made a $${total} loan payment. $${principal} of principal destroyed ` +
+      `both debt and money; $${interest} of interest became bank income. Money fell by $${total}.`
+    );
+  }
+
+  /** Taxes leave a deposit, and the bank sends the reserves to the Treasury's account. */
+  payTax(party: TaxParty): void {
+    this.lockConstraint();
+    const name = partyName(party);
+    if (this.depositsOf(party) < TAX_PAYMENT) {
+      this.logTransaction(`${name} tax payment failed — insufficient deposits.`);
+      return;
+    }
+    if (this.bank().reserveBalance < TAX_PAYMENT) {
+      this.logTransaction(
+        `${name} tax payment failed — the bank has insufficient reserves to send to the Treasury.`
+      );
+      return;
+    }
+    this.changeDepositOf(party, -TAX_PAYMENT);
+    this.moveDepositsAndReserves(-TAX_PAYMENT);
+    this.treasury.update(t => ({ ...t, tga: t.tga + TAX_PAYMENT }));
+    this.logTransaction(
+      `${name} paid $${TAX_PAYMENT} in tax. A deposit was destroyed and reserves moved to the TGA.`
+    );
+  }
+
   customerBuyTBill(customerId: number): void {
     this.lockConstraint();
     const customer = this.customers().find(c => c.id === customerId)!;
@@ -379,33 +475,39 @@ export class SimulationService {
     );
   }
 
-  customerSellTBill(customerId: number): void {
-    this.lockConstraint();
-    const customer = this.customers().find(c => c.id === customerId)!;
-    if (customer.tBills > 0 && this.treasury().tga >= TBILL_VALUE) {
-      this.updateCustomer(customerId, c => ({
-        ...c,
-        tBills: c.tBills - 1,
-        deposits: c.deposits + TBILL_VALUE,
-      }));
-      // Redemption: TGA funds flow back into banking system as reserves.
-      this.moveDepositsAndReserves(TBILL_VALUE);
-      this.treasury.update(t => ({
-        ...t,
-        tga: t.tga - TBILL_VALUE,
-        tBillsOutstanding: t.tBillsOutstanding - 1,
-      }));
-      this.logTransaction(
-        `Customer ${customerId} redeemed T-Bill $${TBILL_VALUE}. TGA funded redemption; reserves restored.`
-      );
-    } else if (customer.tBills === 0) {
-      this.logTransaction(`Customer ${customerId} has no T-Bills to redeem.`);
-    } else {
-      this.logTransaction(`Customer ${customerId} redemption denied — TGA insufficient.`);
-    }
-  }
-
   // ── Bank operations ────────────────────────────────────────────────────────
+
+  /**
+   * The bank spends the interest it has earned (wages, rent, dividends), here all with the
+   * business. It pays by crediting a deposit, which puts the money back into circulation.
+   */
+  payOutBankIncome(): void {
+    this.lockConstraint();
+    const income = this.bank().undistributedIncome;
+    if (income === 0) {
+      this.logTransaction(`Bank has no unspent income.`);
+      return;
+    }
+    const assets = this.bankTotalAssets();
+    const ratioAfter = assets > 0 ? ((this.bankEquity() - income) / assets) * 100 : 100;
+    if (ratioAfter < this.minCapitalRatio()) {
+      this.logTransaction(
+        `Bank kept its $${income} of income — paying it out would leave the leverage ratio at ` +
+        `${ratioAfter.toFixed(1)}%, below the ${this.minCapitalRatio()}% minimum.`
+      );
+      return;
+    }
+    this.bank.update(b => ({
+      ...b,
+      depositLiabilities: b.depositLiabilities + income,
+      undistributedIncome: 0,
+    }));
+    this.changeDepositOf('business', income);
+    this.logTransaction(
+      `Bank spent $${income} of income at the business. A new deposit put that money back into ` +
+      `circulation; bank equity fell.`
+    );
+  }
 
   /**
    * KEY FIX: Discount window — Fed creates NEW reserves (not depleting a pool).
@@ -615,20 +717,87 @@ export class SimulationService {
   /**
    * Treasury spends from TGA (e.g., government wages, contracts, benefits).
    * This is the fiscal channel: TGA decreases, bank reserves increase.
-   * Customer 1 receives the payment as a concrete example.
    */
-  treasurySpend(): void {
+  treasurySpend(recipient: TaxParty): void {
     this.lockConstraint();
-    if (this.treasury().tga < TBILL_VALUE) {
+    if (this.treasury().tga < GOVERNMENT_PAYMENT) {
       this.logTransaction(`Treasury spending denied — TGA balance insufficient.`);
       return;
     }
-    this.treasury.update(t => ({ ...t, tga: t.tga - TBILL_VALUE }));
-    this.updateCustomer(1, c => ({ ...c, deposits: c.deposits + TBILL_VALUE }));
-    this.moveDepositsAndReserves(TBILL_VALUE);
+    this.treasury.update(t => ({ ...t, tga: t.tga - GOVERNMENT_PAYMENT }));
+    this.changeDepositOf(recipient, GOVERNMENT_PAYMENT);
+    this.moveDepositsAndReserves(GOVERNMENT_PAYMENT);
     this.logTransaction(
-      `Treasury spent $${TBILL_VALUE} from TGA → Customer 1 received $${TBILL_VALUE} deposit. ` +
+      `Treasury spent $${GOVERNMENT_PAYMENT} from TGA → ${partyName(recipient)} received a deposit. ` +
       `Reserves injected into banking system (fiscal spending = reserve injection).`
+    );
+  }
+
+  billsHeldBy(holder: TBillHolder): number {
+    if (holder === 'bank') return this.bank().tBills;
+    if (holder === 'dealer') return this.primaryDealer().tBills;
+    if (holder === 'fed') return this.fed().tBillAssets;
+    return this.customers().find(c => c.id === holder)!.tBills;
+  }
+
+  /**
+   * A T-Bill reaches maturity and the Treasury repays its holder from the TGA. Holders cannot
+   * redeem early. With no passage of time yet, the maturity is triggered by hand.
+   */
+  matureTBill(holder: TBillHolder): void {
+    this.lockConstraint();
+    const name =
+      holder === 'bank' ? 'the bank' :
+      holder === 'dealer' ? 'the Primary Dealer' :
+      holder === 'fed' ? 'the Fed' :
+      `Customer ${holder}`;
+    if (this.billsHeldBy(holder) === 0) {
+      this.logTransaction(`No T-Bill to mature: ${name} holds none.`);
+      return;
+    }
+    if (this.treasury().tga < TBILL_VALUE) {
+      this.logTransaction(
+        `T-Bill held by ${name} not repaid — TGA insufficient. The Treasury must sell new T-Bills ` +
+        `or collect taxes first.`
+      );
+      return;
+    }
+
+    let effect: string;
+    if (holder === 'fed') {
+      this.fed.update(f => ({ ...f, tBillAssets: f.tBillAssets - 1 }));
+      effect = `The Fed's balance sheet shrank; the money that left the TGA is gone.`;
+    } else if (holder === 'bank') {
+      this.bank.update(b => ({
+        ...b,
+        tBills: b.tBills - 1,
+        reserveBalance: b.reserveBalance + TBILL_VALUE,
+      }));
+      effect = `Reserves returned to the bank; no deposit changed.`;
+    } else {
+      if (holder === 'dealer') {
+        this.primaryDealer.update(d => ({
+          tBills: d.tBills - 1,
+          deposits: d.deposits + TBILL_VALUE,
+        }));
+      } else {
+        this.updateCustomer(holder, c => ({
+          ...c,
+          tBills: c.tBills - 1,
+          deposits: c.deposits + TBILL_VALUE,
+        }));
+      }
+      this.moveDepositsAndReserves(TBILL_VALUE);
+      effect = `The holder's deposit and the bank's reserves rose.`;
+    }
+    this.treasury.update(t => ({
+      ...t,
+      tga: t.tga - TBILL_VALUE,
+      tBillsOutstanding: t.tBillsOutstanding - 1,
+    }));
+    this.logTransaction(
+      `A $${TBILL_VALUE} T-Bill held by ${name} matured and was repaid from the TGA. ${effect} ` +
+      `National debt fell.`
     );
   }
 }

@@ -53,6 +53,8 @@ describe('SimulationService', () => {
       sim.primaryDealer().tBills + sim.bank().tBills + sim.fed().tBillAssets + sum((c) => c.tBills),
     );
     expect(sim.fedTotalAssets()).toBe(sim.fedTotalLiabilities());
+    // Bank equity only moves with interest earned and spent.
+    expect(sim.bankEquity() - sim.bank().undistributedIncome).toBe(12000);
 
     for (const balance of [
       sim.bank().reserveBalance,
@@ -60,6 +62,8 @@ describe('SimulationService', () => {
       sim.primaryDealer().deposits,
       sim.treasury().tga,
       sim.treasury().tBillsInventory,
+      sim.bank().loanAssets,
+      sim.bank().undistributedIncome,
       ...customers.flatMap((c) => [c.deposits, c.cash]),
     ]) {
       expect(balance).toBeGreaterThanOrEqual(0);
@@ -80,22 +84,24 @@ describe('SimulationService', () => {
 
   describe('initial state', () => {
     it('starts with the expected balances and derived totals', () => {
-      expect(sim.bankTotalAssets()).toBe(80000);
-      expect(sim.bankEquity()).toBe(42000);
-      expect(sim.bankCapitalRatio()).toBeCloseTo(52.5);
-      expect(sim.fedReserveBalances()).toBe(80000);
-      expect(sim.fedTotalAssets()).toBe(80000);
-      expect(sim.m1()).toBe(38000);
-      expect(sim.monetaryBase()).toBe(80000);
+      expect(sim.bankTotalAssets()).toBe(120000);
+      expect(sim.bankEquity()).toBe(12000);
+      expect(sim.bankCapitalRatio()).toBeCloseTo(10);
+      expect(sim.fedReserveBalances()).toBe(30000);
+      expect(sim.fedTotalAssets()).toBe(30000);
+      expect(sim.m1()).toBe(108000);
+      expect(sim.monetaryBase()).toBe(30000);
       expect(sim.currencyInCirculation()).toBe(0);
-      expect(sim.nationalDebt()).toBe(80000);
-      expect(sim.totalPrivateDebt()).toBe(0);
+      expect(sim.nationalDebt()).toBe(40000);
+      expect(sim.totalPrivateDebt()).toBe(80000);
+      // Every dollar of deposits and bank equity traces back to a debt.
+      expect(sim.m1() + sim.bankEquity()).toBe(sim.nationalDebt() + sim.totalPrivateDebt());
       expect(sim.log()).toEqual([]);
       expectConsistentBooks();
     });
 
     it('reports a 100% leverage ratio when the bank has no assets', () => {
-      setBankReserves(0);
+      sim.bank.update((b) => ({ ...b, reserveBalance: 0, loanAssets: 0, tBills: 0 }));
 
       expect(sim.bankCapitalRatio()).toBe(100);
     });
@@ -123,11 +129,12 @@ describe('SimulationService', () => {
 
       sim.payInterestOnReserves();
 
-      expect(sim.bank().reserveBalance).toBe(83120);
-      expect(sim.bankEquity()).toBe(45120);
-      expect(sim.fedReserveBalances()).toBe(83120);
-      expect(sim.fed().deferredAsset).toBe(3120);
-      expect(sim.primaryDealer().deposits).toBe(20000);
+      expect(sim.bank().reserveBalance).toBe(31170);
+      expect(sim.bankEquity()).toBe(13170);
+      expect(sim.bank().undistributedIncome).toBe(1170);
+      expect(sim.fedReserveBalances()).toBe(31170);
+      expect(sim.fed().deferredAsset).toBe(1170);
+      expect(sim.primaryDealer().deposits).toBe(40000);
       expectConsistentBooks();
     });
 
@@ -161,11 +168,11 @@ describe('SimulationService', () => {
     it('pays a paycheck out of the business deposit without creating money', () => {
       sim.depositPaycheck(1);
 
-      expect(customer(1).deposits).toBe(5000 + PAYCHECK);
-      expect(sim.business().deposits).toBe(10000 - PAYCHECK);
-      expect(sim.bank().reserveBalance).toBe(80000);
-      expect(sim.m1()).toBe(38000);
-      expect(sim.monetaryBase()).toBe(80000);
+      expect(customer(1).deposits).toBe(10000 + PAYCHECK);
+      expect(sim.business().deposits).toBe(50000 - PAYCHECK);
+      expect(sim.bank().reserveBalance).toBe(30000);
+      expect(sim.m1()).toBe(108000);
+      expect(sim.monetaryBase()).toBe(30000);
       expectConsistentBooks();
     });
 
@@ -178,9 +185,9 @@ describe('SimulationService', () => {
     it('returns money to the business when a customer shops there', () => {
       sim.shopAtBusiness(1);
 
-      expect(customer(1).deposits).toBe(5000 - PURCHASE);
-      expect(sim.business().deposits).toBe(10000 + PURCHASE);
-      expect(sim.m1()).toBe(38000);
+      expect(customer(1).deposits).toBe(10000 - PURCHASE);
+      expect(sim.business().deposits).toBe(50000 + PURCHASE);
+      expect(sim.m1()).toBe(108000);
       expectConsistentBooks();
     });
 
@@ -193,17 +200,17 @@ describe('SimulationService', () => {
     it('turns reserves into currency on withdrawal and back on deposit', () => {
       sim.withdrawCash(1);
 
-      expect(customer(1)).toMatchObject({ deposits: 5000 - CASH, cash: CASH });
-      expect(sim.bank().reserveBalance).toBe(80000 - CASH);
-      expect(sim.m1()).toBe(38000);
-      expect(sim.monetaryBase()).toBe(80000);
-      expect(sim.fedTotalLiabilities()).toBe(80000);
+      expect(customer(1)).toMatchObject({ deposits: 10000 - CASH, cash: CASH });
+      expect(sim.bank().reserveBalance).toBe(30000 - CASH);
+      expect(sim.m1()).toBe(108000);
+      expect(sim.monetaryBase()).toBe(30000);
+      expect(sim.fedTotalLiabilities()).toBe(30000);
       expectConsistentBooks();
 
       sim.depositCash(1);
 
-      expect(customer(1)).toMatchObject({ deposits: 5000, cash: 0 });
-      expect(sim.bank().reserveBalance).toBe(80000);
+      expect(customer(1)).toMatchObject({ deposits: 10000, cash: 0 });
+      expect(sim.bank().reserveBalance).toBe(30000);
       expectConsistentBooks();
     });
 
@@ -227,28 +234,28 @@ describe('SimulationService', () => {
       sim.requestPropertyLoan(2);
 
       expect(customer(2)).toMatchObject({
-        deposits: 3000 + LOAN,
-        loanLiabilities: LOAN,
-        properties: 1,
+        deposits: 8000 + LOAN,
+        loanLiabilities: 30000 + LOAN,
+        properties: 2,
       });
-      expect(sim.bank().loanAssets).toBe(LOAN);
-      expect(sim.bank().reserveBalance).toBe(80000);
-      expect(sim.bankEquity()).toBe(42000);
-      expect(sim.m1()).toBe(38000 + LOAN);
-      expect(sim.totalPrivateDebt()).toBe(LOAN);
+      expect(sim.bank().loanAssets).toBe(80000 + LOAN);
+      expect(sim.bank().reserveBalance).toBe(30000);
+      expect(sim.bankEquity()).toBe(12000);
+      expect(sim.m1()).toBe(108000 + LOAN);
+      expect(sim.totalPrivateDebt()).toBe(80000 + LOAN);
       expectConsistentBooks();
     });
 
     it('allows a loan that lands exactly on the minimum leverage ratio', () => {
-      sim.setMinCapitalRatio((42000 / (80000 + LOAN)) * 100);
+      sim.setMinCapitalRatio((12000 / (120000 + LOAN)) * 100);
 
       sim.requestPropertyLoan(1);
 
-      expect(sim.bank().loanAssets).toBe(LOAN);
+      expect(sim.bank().loanAssets).toBe(80000 + LOAN);
     });
 
     it('denies a loan that would breach the minimum leverage ratio', () => {
-      sim.setMinCapitalRatio(50);
+      sim.setMinCapitalRatio(9);
 
       expectDenied(() => sim.requestPropertyLoan(1), /denied .* leverage ratio too low/);
     });
@@ -258,9 +265,9 @@ describe('SimulationService', () => {
 
       sim.customerBuyTBill(1);
 
-      expect(customer(1)).toMatchObject({ deposits: 4000, tBills: 1 });
-      expect(sim.bank().reserveBalance).toBe(79000);
-      expect(sim.treasury()).toEqual({ tBillsOutstanding: 81, tBillsInventory: 0, tga: 1000 });
+      expect(customer(1)).toMatchObject({ deposits: 9000, tBills: 1 });
+      expect(sim.bank().reserveBalance).toBe(29000);
+      expect(sim.treasury()).toEqual({ tBillsOutstanding: 41, tBillsInventory: 0, tga: 1000 });
       expectConsistentBooks();
     });
 
@@ -268,7 +275,7 @@ describe('SimulationService', () => {
       sim.customerBuyTBill(1);
 
       expect(customer(1).tBills).toBe(1);
-      expect(sim.treasury()).toEqual({ tBillsOutstanding: 81, tBillsInventory: 0, tga: 1000 });
+      expect(sim.treasury()).toEqual({ tBillsOutstanding: 41, tBillsInventory: 0, tga: 1000 });
       expectConsistentBooks();
     });
 
@@ -285,27 +292,145 @@ describe('SimulationService', () => {
       expectDenied(() => sim.customerBuyTBill(1), /insufficient reserves/);
       expect(sim.log().length).toBe(1);
     });
+  });
 
-    it('redeems a T-Bill from the TGA', () => {
-      sim.customerBuyTBill(1);
+  describe('loan payments', () => {
+    it('destroys the principal and moves the interest into bank income', () => {
+      expect(sim.loanPayment(1)).toEqual({ interest: 3000, principal: 1000, total: 4000 });
 
-      sim.customerSellTBill(1);
+      sim.makeLoanPayment(1);
 
-      expect(customer(1)).toMatchObject({ deposits: 5000, tBills: 0 });
-      expect(sim.bank().reserveBalance).toBe(80000);
-      expect(sim.treasury()).toEqual({ tBillsOutstanding: 80, tBillsInventory: 0, tga: 0 });
+      expect(customer(1)).toMatchObject({ deposits: 6000, loanLiabilities: 49000 });
+      expect(sim.bank().loanAssets).toBe(79000);
+      expect(sim.bank().undistributedIncome).toBe(3000);
+      expect(sim.bankEquity()).toBe(15000);
+      expect(sim.m1()).toBe(104000);
+      expect(sim.totalPrivateDebt()).toBe(79000);
+      expect(sim.bank().reserveBalance).toBe(30000);
       expectConsistentBooks();
     });
 
-    it('denies redemption when the customer holds no T-Bills', () => {
-      expectDenied(() => sim.customerSellTBill(1), /no T-Bills to redeem/);
+    it('pays off the last of a loan without overshooting', () => {
+      sim.customers.update((cs) =>
+        cs.map((c) => (c.id === 1 ? { ...c, loanLiabilities: 400 } : c)),
+      );
+
+      expect(sim.loanPayment(1)).toEqual({ interest: 24, principal: 400, total: 424 });
+
+      sim.makeLoanPayment(1);
+
+      expect(customer(1).loanLiabilities).toBe(0);
+      expectDenied(() => sim.makeLoanPayment(1), /no loan to pay/);
     });
 
-    it('denies redemption when the TGA is short', () => {
-      sim.customerBuyTBill(1);
-      sim.treasurySpend();
+    it('denies a payment the customer cannot afford', () => {
+      sim.customers.update((cs) => cs.map((c) => ({ ...c, deposits: 3999 })));
 
-      expectDenied(() => sim.customerSellTBill(1), /TGA insufficient/);
+      expectDenied(() => sim.makeLoanPayment(1), /payment .* failed/);
+    });
+
+    it('returns the interest to circulation when the bank spends it', () => {
+      sim.makeLoanPayment(1);
+
+      sim.payOutBankIncome();
+
+      expect(sim.business().deposits).toBe(53000);
+      expect(sim.bank().undistributedIncome).toBe(0);
+      expect(sim.bankEquity()).toBe(12000);
+      expect(sim.m1()).toBe(107000);
+      expectConsistentBooks();
+    });
+
+    it('keeps the income when paying it out would breach the minimum', () => {
+      sim.setMinCapitalRatio(11);
+      sim.makeLoanPayment(1);
+
+      expectDenied(() => sim.payOutBankIncome(), /kept its \$3000/);
+    });
+
+    it('has nothing to spend before any interest is earned', () => {
+      expectDenied(() => sim.payOutBankIncome(), /no unspent income/);
+    });
+  });
+
+  describe('taxes', () => {
+    it('destroys the deposit and moves reserves to the TGA', () => {
+      sim.payTax(1);
+      sim.payTax('business');
+
+      expect(customer(1).deposits).toBe(9000);
+      expect(sim.business().deposits).toBe(49000);
+      expect(sim.treasury().tga).toBe(2000);
+      expect(sim.bank().reserveBalance).toBe(28000);
+      expect(sim.m1()).toBe(106000);
+      expectConsistentBooks();
+    });
+
+    it('denies a payment without enough deposits', () => {
+      sim.business.set({ deposits: 999 });
+
+      expectDenied(() => sim.payTax('business'), /insufficient deposits/);
+    });
+
+    it('denies a payment the bank has no reserves to settle', () => {
+      setBankReserves(999);
+
+      expectDenied(() => sim.payTax(1), /insufficient reserves/);
+    });
+  });
+
+  describe('T-Bill maturity', () => {
+    it('repays a customer into a deposit', () => {
+      sim.customerBuyTBill(1);
+
+      sim.matureTBill(1);
+
+      expect(customer(1)).toMatchObject({ deposits: 10000, tBills: 0 });
+      expect(sim.bank().reserveBalance).toBe(30000);
+      expect(sim.treasury()).toEqual({ tBillsOutstanding: 40, tBillsInventory: 0, tga: 0 });
+      expectConsistentBooks();
+    });
+
+    it('repays the dealer into its deposit', () => {
+      giveDealerTBill();
+
+      sim.matureTBill('dealer');
+
+      expect(sim.primaryDealer()).toEqual({ tBills: 0, deposits: 40000 });
+      expect(sim.m1()).toBe(108000);
+      expectConsistentBooks();
+    });
+
+    it('repays the bank in reserves without touching deposits', () => {
+      sim.payTax(1);
+      const money = sim.m1();
+
+      sim.matureTBill('bank');
+
+      expect(sim.bank()).toMatchObject({ tBills: 9, reserveBalance: 30000 });
+      expect(sim.m1()).toBe(money);
+      expect(sim.nationalDebt()).toBe(39000);
+      expectConsistentBooks();
+    });
+
+    it('shrinks money and debt when taxes repay a bill the Fed holds', () => {
+      sim.payTax(1);
+
+      sim.matureTBill('fed');
+
+      expect(sim.fed().tBillAssets).toBe(29);
+      expect(sim.bank().reserveBalance).toBe(29000);
+      expect(sim.m1()).toBe(107000);
+      expect(sim.nationalDebt()).toBe(39000);
+      expectConsistentBooks();
+    });
+
+    it('denies maturity for a holder without a bill', () => {
+      expectDenied(() => sim.matureTBill(1), /Customer 1 holds none/);
+    });
+
+    it('denies repayment when the TGA is short', () => {
+      expectDenied(() => sim.matureTBill('fed'), /TGA insufficient/);
     });
   });
 
@@ -313,15 +438,15 @@ describe('SimulationService', () => {
     it('creates reserves through the discount window and destroys them on repayment', () => {
       sim.bankBorrowFromFed();
 
-      expect(sim.bank()).toMatchObject({ reserveBalance: 81000, discountWindowDebt: 1000 });
-      expect(sim.fedReserveBalances()).toBe(81000);
-      expect(sim.bankEquity()).toBe(42000);
+      expect(sim.bank()).toMatchObject({ reserveBalance: 31000, discountWindowDebt: 1000 });
+      expect(sim.fedReserveBalances()).toBe(31000);
+      expect(sim.bankEquity()).toBe(12000);
       expectConsistentBooks();
 
       sim.bankRepayFed();
 
-      expect(sim.bank()).toMatchObject({ reserveBalance: 80000, discountWindowDebt: 0 });
-      expect(sim.fedReserveBalances()).toBe(80000);
+      expect(sim.bank()).toMatchObject({ reserveBalance: 30000, discountWindowDebt: 0 });
+      expect(sim.fedReserveBalances()).toBe(30000);
       expectConsistentBooks();
     });
 
@@ -343,16 +468,16 @@ describe('SimulationService', () => {
 
       sim.bankBuyTBillFromDealer();
 
-      expect(sim.bank()).toMatchObject({ reserveBalance: reserves, tBills: 1 });
-      expect(sim.primaryDealer()).toEqual({ tBills: 0, deposits: 20000 });
+      expect(sim.bank()).toMatchObject({ reserveBalance: reserves, tBills: 11 });
+      expect(sim.primaryDealer()).toEqual({ tBills: 0, deposits: 40000 });
       expect(sim.m1()).toBe(money + 1000);
-      expect(sim.bankEquity()).toBe(42000);
+      expect(sim.bankEquity()).toBe(12000);
       expectConsistentBooks();
 
       sim.bankSellTBillToDealer();
 
-      expect(sim.bank()).toMatchObject({ reserveBalance: reserves, tBills: 0 });
-      expect(sim.primaryDealer()).toEqual({ tBills: 1, deposits: 19000 });
+      expect(sim.bank()).toMatchObject({ reserveBalance: reserves, tBills: 10 });
+      expect(sim.primaryDealer()).toEqual({ tBills: 1, deposits: 39000 });
       expect(sim.m1()).toBe(money);
       expectConsistentBooks();
     });
@@ -362,13 +487,16 @@ describe('SimulationService', () => {
     });
 
     it('denies a purchase that would breach the minimum leverage ratio', () => {
-      sim.setMinCapitalRatio(80);
+      // The auction leaves the bank at 10.08%; buying the bill back would make it 10%.
+      sim.setMinCapitalRatio(10.05);
       giveDealerTBill();
 
       expectDenied(() => sim.bankBuyTBillFromDealer(), /leverage ratio too low/);
     });
 
     it('denies a sale when the bank has no T-Bills', () => {
+      sim.bank.update((b) => ({ ...b, tBills: 0 }));
+
       expectDenied(() => sim.bankSellTBillToDealer(), /Bank has no T-Bills/);
     });
 
@@ -385,9 +513,9 @@ describe('SimulationService', () => {
     it('buys at auction, moving reserves to the TGA', () => {
       giveDealerTBill();
 
-      expect(sim.primaryDealer()).toEqual({ tBills: 1, deposits: 19000 });
-      expect(sim.treasury()).toEqual({ tBillsOutstanding: 81, tBillsInventory: 0, tga: 1000 });
-      expect(sim.fedReserveBalances()).toBe(79000);
+      expect(sim.primaryDealer()).toEqual({ tBills: 1, deposits: 39000 });
+      expect(sim.treasury()).toEqual({ tBillsOutstanding: 41, tBillsInventory: 0, tga: 1000 });
+      expect(sim.fedReserveBalances()).toBe(29000);
       expectConsistentBooks();
     });
 
@@ -414,18 +542,18 @@ describe('SimulationService', () => {
 
       sim.fedBuyTBillFromDealer();
 
-      expect(sim.fed().tBillAssets).toBe(81);
-      expect(sim.primaryDealer()).toEqual({ tBills: 0, deposits: 20000 });
-      expect(sim.fedReserveBalances()).toBe(80000);
-      expect(sim.m1()).toBe(38000);
+      expect(sim.fed().tBillAssets).toBe(31);
+      expect(sim.primaryDealer()).toEqual({ tBills: 0, deposits: 40000 });
+      expect(sim.fedReserveBalances()).toBe(30000);
+      expect(sim.m1()).toBe(108000);
       expectConsistentBooks();
 
       sim.fedSellTBillToDealer();
 
-      expect(sim.fed().tBillAssets).toBe(80);
-      expect(sim.primaryDealer()).toEqual({ tBills: 1, deposits: 19000 });
-      expect(sim.fedReserveBalances()).toBe(79000);
-      expect(sim.m1()).toBe(37000);
+      expect(sim.fed().tBillAssets).toBe(30);
+      expect(sim.primaryDealer()).toEqual({ tBills: 1, deposits: 39000 });
+      expect(sim.fedReserveBalances()).toBe(29000);
+      expect(sim.m1()).toBe(107000);
       expectConsistentBooks();
     });
 
@@ -456,24 +584,27 @@ describe('SimulationService', () => {
     it('creates a T-Bill in inventory, which is not yet debt', () => {
       sim.createTBill();
 
-      expect(sim.treasury()).toEqual({ tBillsOutstanding: 80, tBillsInventory: 1, tga: 0 });
-      expect(sim.nationalDebt()).toBe(80000);
+      expect(sim.treasury()).toEqual({ tBillsOutstanding: 40, tBillsInventory: 1, tga: 0 });
+      expect(sim.nationalDebt()).toBe(40000);
       expectConsistentBooks();
     });
 
-    it('spends from the TGA into customer 1 deposits and bank reserves', () => {
+    it('spends from the TGA into the chosen deposit and bank reserves', () => {
       giveDealerTBill();
+      sim.payTax(1);
 
-      sim.treasurySpend();
+      sim.treasurySpend(2);
+      sim.treasurySpend('business');
 
       expect(sim.treasury().tga).toBe(0);
-      expect(customer(1).deposits).toBe(6000);
-      expect(sim.bank().reserveBalance).toBe(80000);
+      expect(customer(2).deposits).toBe(9000);
+      expect(sim.business().deposits).toBe(51000);
+      expect(sim.bank().reserveBalance).toBe(30000);
       expectConsistentBooks();
     });
 
     it('denies spending when the TGA is short', () => {
-      expectDenied(() => sim.treasurySpend(), /spending denied/);
+      expectDenied(() => sim.treasurySpend(1), /spending denied/);
     });
   });
 
@@ -492,7 +623,17 @@ describe('SimulationService', () => {
       () => sim.requestPropertyLoan(1),
       () => sim.customerBuyTBill(1),
       () => sim.customerBuyTBill(2),
-      () => sim.customerSellTBill(1),
+      () => sim.matureTBill(1),
+      () => sim.matureTBill(2),
+      () => sim.matureTBill('bank'),
+      () => sim.matureTBill('dealer'),
+      () => sim.matureTBill('fed'),
+      () => sim.makeLoanPayment(1),
+      () => sim.makeLoanPayment(2),
+      () => sim.payOutBankIncome(),
+      () => sim.payTax(1),
+      () => sim.payTax('business'),
+      () => sim.requestPropertyLoan(2),
       () => sim.bankBorrowFromFed(),
       () => sim.bankRepayFed(),
       () => sim.bankBuyTBillFromDealer(),
@@ -501,11 +642,12 @@ describe('SimulationService', () => {
       () => sim.dealerBuyTBillAtAuction(),
       () => sim.fedBuyTBillFromDealer(),
       () => sim.fedSellTBillToDealer(),
-      () => sim.treasurySpend(),
+      () => sim.treasurySpend(1),
+      () => sim.treasurySpend('business'),
       () => sim.payInterestOnReserves(),
     ];
 
-    for (let step = 0; step < 1500; step++) {
+    for (let step = 0; step < 3000; step++) {
       operations[Math.floor(random() * operations.length)]();
       expectConsistentBooks();
     }

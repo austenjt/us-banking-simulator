@@ -11,7 +11,14 @@ export interface BankState {
   tBills: number;               // Assets: T-Bills held (count)
   depositLiabilities: number;   // Liabilities: owed to customers, the business and the dealer
   discountWindowDebt: number;   // Liabilities: owed to Fed (discount window)
+  undistributedIncome: number;  // Part of equity: interest earned and not yet spent again
 }
+
+/** Someone with a deposit that taxes and government payments move: a customer id or the business. */
+export type TaxParty = number | 'business';
+
+/** Anyone who can hold a T-Bill; a number is a customer id. */
+export type TBillHolder = number | 'bank' | 'dealer' | 'fed';
 
 export interface CustomerState {
   id: number;

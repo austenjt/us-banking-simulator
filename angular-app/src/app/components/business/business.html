@@ -7,3 +7,12 @@
 <ui-ledger-panel heading="Assets">
   <ui-data-row label="Deposits" [value]="sim.business().deposits" />
 </ui-ledger-panel>
+
+<div class="actions stacked" role="group" aria-label="Government">
+  <span class="actions-heading">Government</span>
+  <ui-action-button
+    label="Pay $1,000 tax"
+    [disabled]="sim.business().deposits < 1000"
+    (pressed)="sim.payTax('business')"
+  />
+</div>

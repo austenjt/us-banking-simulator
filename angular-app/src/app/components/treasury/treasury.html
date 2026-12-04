@@ -1,7 +1,7 @@
 <h3>US Treasury</h3>
 <p class="role">
-  The Treasury General Account rises when T-bills are sold and falls when the government spends,
-  which puts reserves back into the banking system.
+  The Treasury General Account rises with taxes and T-bill sales. It falls when the government
+  spends or repays a T-bill.
 </p>
 
 <ui-ledger-panel heading="Assets">
@@ -19,8 +19,26 @@
   <ui-data-row label="Unsold T-bills" format="count" [value]="sim.treasury().tBillsInventory" />
 </ui-ledger-panel>
 
-<div class="actions stacked" role="group" aria-label="Operations">
-  <span class="actions-heading">Operations</span>
+<div class="actions stacked" role="group" aria-label="Issue debt">
+  <span class="actions-heading">Issue debt</span>
   <ui-action-button label="Create T-bill" (pressed)="sim.createTBill()" />
-  <ui-action-button label="Spend $1,000 to Customer 1" (pressed)="sim.treasurySpend()" />
+</div>
+
+<div class="actions stacked" role="group" aria-label="Spend $1,000">
+  <span class="actions-heading">Spend $1,000</span>
+  <ui-action-button label="Pay Customer 1" (pressed)="sim.treasurySpend(1)" />
+  <ui-action-button label="Pay Customer 2" (pressed)="sim.treasurySpend(2)" />
+  <ui-action-button label="Pay the business" (pressed)="sim.treasurySpend('business')" />
+</div>
+
+<div class="actions" role="group" aria-label="A T-bill matures">
+  <span class="actions-heading">A T-bill matures: repay its holder</span>
+  @for (holder of holders; track holder.id) {
+    <ui-action-button
+      [label]="holder.label"
+      [hint]="'Holds ' + sim.billsHeldBy(holder.id) + '. Needs $1,000 in the TGA'"
+      [disabled]="sim.billsHeldBy(holder.id) === 0"
+      (pressed)="sim.matureTBill(holder.id)"
+    />
+  }
 </div>

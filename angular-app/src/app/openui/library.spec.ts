@@ -64,8 +64,8 @@ describe('OpenUI panels', () => {
     sim.bankBorrowFromFed();
     await fixture.whenStable();
 
-    expect(panel('app-bank-branch').textContent).toContain('$81,000');
-    expect(panel('app-federal-reserve').textContent).toContain('$81,000');
+    expect(panel('app-bank-branch').textContent).toContain('$31,000');
+    expect(panel('app-federal-reserve').textContent).toContain('$31,000');
     expect(panel('app-transaction-log').textContent).toContain('1 entry');
   });
 
@@ -78,14 +78,25 @@ describe('OpenUI panels', () => {
     await press(panel('app-customer', 1), 'Deposit cash');
     await press(panel('app-customer', 1), 'Request mortgage');
     await press(panel('app-customer', 1), 'Buy T-bill');
-    await press(panel('app-customer', 1), 'Redeem T-bill');
+    await press(panel('app-treasury'), "Customer 2's");
     await press(panel('app-customer', 1), 'Shop at business');
+    await press(panel('app-customer', 1), 'Make loan payment');
+    await press(panel('app-customer', 1), 'Pay $1,000 tax');
+    await press(panel('app-bank-branch'), 'Spend income at business');
+    await press(panel('app-business'), 'Pay $1,000 tax');
 
-    expect(sim.customers()[0].deposits).toBe(5000);
-    expect(sim.customers()[1]).toMatchObject({ deposits: 19000, cash: 0, properties: 1 });
-    expect(sim.business().deposits).toBe(9000);
-    // Seven presses, plus the entry for the T-bill that the Treasury auto-issues.
-    expect(sim.log().length).toBe(8);
+    // 8000 + 2000 pay + 15000 loan - 1000 shopping - (2700 + 1000) loan payment - 1000 tax
+    expect(sim.customers()[0].deposits).toBe(10000);
+    expect(sim.customers()[1]).toMatchObject({
+      deposits: 19300,
+      cash: 0,
+      tBills: 0,
+      loanLiabilities: 44000,
+    });
+    // 50000 - 2000 pay + 1000 shopping + 2700 bank spending - 1000 tax
+    expect(sim.business().deposits).toBe(50700);
+    // Eleven presses, plus the entry for the T-bill that the Treasury auto-issues.
+    expect(sim.log().length).toBe(12);
     vi.restoreAllMocks();
   });
 
@@ -95,7 +106,7 @@ describe('OpenUI panels', () => {
 
     await press(element.querySelector('app-header') as HTMLElement, 'Reset');
 
-    expect(sim.bank().reserveBalance).toBe(80000);
+    expect(sim.bank().reserveBalance).toBe(30000);
     expect(sim.log()).toEqual([]);
     expect(element.querySelector<HTMLInputElement>('#capitalRatio')!.disabled).toBe(false);
   });
@@ -108,16 +119,20 @@ describe('OpenUI panels', () => {
     await press(treasury, 'Create T-bill');
     await press(dealer, 'Buy T-bill at auction');
     await press(dealer, 'Sell to Fed (adds reserves)');
-    expect(sim.fed().tBillAssets).toBe(81);
+    expect(sim.fed().tBillAssets).toBe(31);
 
     await press(dealer, 'Buy from Fed (drains reserves)');
     await press(dealer, 'Sell to bank');
-    expect(sim.bank().tBills).toBe(1);
+    expect(sim.bank().tBills).toBe(11);
 
     await press(dealer, 'Buy from bank');
     expect(sim.primaryDealer().tBills).toBe(1);
 
-    await press(treasury, 'Spend $1,000 to Customer 1');
-    expect(sim.customers()[0].deposits).toBe(6000);
+    await press(treasury, 'Pay Customer 1');
+    expect(sim.customers()[0].deposits).toBe(11000);
+
+    await press(panel('app-customer', 0), 'Pay $1,000 tax');
+    await press(treasury, "Fed's");
+    expect(sim.fed().tBillAssets).toBe(29);
   });
 });

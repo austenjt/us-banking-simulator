@@ -38,12 +38,18 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   ([`dashboard.ts`](angular-app/src/app/openui/dashboard.ts)); no model or backend is involved
 - The Federal Reserve's rate on reserves (default 3.90%) can be changed at any time, and paying a
   year of interest credits the bank with new reserves, which the Fed books as a deferred asset
-- The opening balance sheets balance: the Fed holds $80,000 of T-bills (the opening national debt)
-  against the bank's reserves
+- The opening balance sheets balance, and every opening dollar traces back to a debt: $80,000 of
+  mortgages and $40,000 of T-bills, of which the Fed holds $30,000 against the bank's reserves
 - A business pays the customers' wages and earns the money back when they shop there
+- Customers repay their mortgages (fixed at 6%): principal destroys money, and interest stays out of
+  circulation until the bank spends it
+- Customers and the business pay taxes, and the Treasury spends on any of them
+- T-bills cannot be redeemed early; they are repaid from the Treasury's account when they mature,
+  which is triggered by hand on the Treasury card
 - The primary dealer is a depositor at the bank, so its trades with the bank or the Fed create or
   destroy deposits
-- The bank is limited by a leverage ratio (equity / total assets, default 8%)
+- The bank is limited by a leverage ratio (equity / total assets, minimum 8% by default) and starts
+  at 10%
 - A Reset button restores the opening balances
 - Shared balance sheet components that show how much each value changed
 - Responsive layout, from desktop to mobile
@@ -60,7 +66,7 @@ Then open http://localhost:4200. Run the tests with `npm test`.
 
 Known issues:
 
-1. There is no passage of time: interest on reserves is paid a year at a time, as often as it is
-   pressed
-2. Loans cannot be repaid, there are no taxes, and T-bills never mature, so private debt can only grow
-3. The bank starts with far more capital than a real bank, so the leverage limit rarely binds
+1. There is no passage of time: interest on reserves and on loans is charged a year at a time, as
+   often as a button is pressed, and T-bills mature only by hand
+2. T-bills pay no interest, and the Fed earns nothing on its assets
+3. Loans cannot default

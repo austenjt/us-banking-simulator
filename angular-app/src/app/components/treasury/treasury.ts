@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { TBillHolder } from '../../models/simulation.models';
 import { SimulationService } from '../../services/simulation.service';
 import { ActionButton } from '../../ui/action-button';
 import { DataRow } from '../../ui/data-row';
@@ -13,4 +14,12 @@ import { LedgerPanel } from '../../ui/ledger-panel';
 })
 export class Treasury {
   protected sim = inject(SimulationService);
+
+  protected readonly holders: { id: TBillHolder; label: string }[] = [
+    { id: 1, label: "Customer 1's" },
+    { id: 2, label: "Customer 2's" },
+    { id: 'bank', label: "Bank's" },
+    { id: 'dealer', label: "Dealer's" },
+    { id: 'fed', label: "Fed's" },
+  ];
 }

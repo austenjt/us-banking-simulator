@@ -15,14 +15,27 @@
   <ui-data-row label="Total" [value]="liabilitiesAndEquity()" [total]="true" />
 </ui-ledger-panel>
 
+<ui-ledger-panel heading="Interest earned">
+  <ui-data-row label="Not yet spent" [value]="sim.bank().undistributedIncome" />
+</ui-ledger-panel>
+
+<div class="actions stacked" role="group" aria-label="Bank spending">
+  <ui-action-button
+    label="Spend income at business"
+    hint="Wages, rent and dividends put the money back into circulation"
+    [disabled]="sim.bank().undistributedIncome === 0"
+    (pressed)="sim.payOutBankIncome()"
+  />
+</div>
+
 <ui-policy-card
   label="Leverage ratio"
   [figure]="sim.bankCapitalRatio().toFixed(1) + '%'"
   [warning]="belowMinimum()"
 >
   <div class="gauge" aria-hidden="true">
-    <div class="gauge-fill" [style.width.%]="percent(sim.bankCapitalRatio())"></div>
-    <div class="gauge-minimum" [style.left.%]="percent(sim.minCapitalRatio())"></div>
+    <div class="gauge-fill" [style.width.%]="gaugePosition(sim.bankCapitalRatio())"></div>
+    <div class="gauge-minimum" [style.left.%]="gaugePosition(sim.minCapitalRatio())"></div>
   </div>
   <div class="gauge-note">
     @if (belowMinimum()) {

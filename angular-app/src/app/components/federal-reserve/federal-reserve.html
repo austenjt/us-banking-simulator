@@ -17,6 +17,12 @@
   <ui-data-row label="Treasury General Account" [value]="sim.treasury().tga" />
 </ui-ledger-panel>
 
+<div class="actions stacked" role="group" aria-label="Open market operations">
+  <span class="actions-heading">Open market operations</span>
+  <ui-action-button label="Buy T-bill from dealer" (pressed)="sim.fedBuyTBillFromDealer()" />
+  <ui-action-button label="Sell T-bill to dealer" (pressed)="sim.fedSellTBillToDealer()" />
+</div>
+
 <ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb + '%'">
   <p class="detail">
     All bank reserves earn this rate. It sets the floor on overnight lending rates and has been the

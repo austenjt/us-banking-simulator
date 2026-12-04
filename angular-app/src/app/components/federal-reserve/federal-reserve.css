@@ -7,3 +7,30 @@
   color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
 }
+
+.rate {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: var(--ui-space-3) 0 var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+.rate input {
+  width: 80px;
+  height: 32px;
+  padding: 0 var(--ui-space-2);
+  border: 1px solid var(--ui-rule);
+  border-radius: 6px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  font-weight: 700;
+}
+
+.rate input:focus-visible {
+  outline: 3px solid var(--gold-500);
+  outline-offset: 2px;
+}

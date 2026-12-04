@@ -23,9 +23,25 @@
   <ui-action-button label="Sell T-bill to dealer" (pressed)="sim.fedSellTBillToDealer()" />
 </div>
 
-<ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb + '%'">
+<ui-policy-card label="Interest on reserves" [figure]="sim.fed().iorb.toFixed(2) + '%'">
   <p class="detail">
-    All bank reserves earn this rate. It sets the floor on overnight lending rates and has been the
+    The Fed pays banks this rate on their reserves. It steers overnight lending rates and has been a
     main monetary policy lever since 2008.
   </p>
+  <label class="rate">
+    <span>Set rate (%)</span>
+    <input
+      type="number"
+      min="0"
+      max="100"
+      step="0.05"
+      [value]="sim.fed().iorb.toFixed(2)"
+      (change)="onRateChange($event)"
+    />
+  </label>
+  <ui-action-button
+    label="Pay interest on reserves"
+    hint="Credits the bank one year of interest at the current rate"
+    (pressed)="sim.payInterestOnReserves()"
+  />
 </ui-policy-card>

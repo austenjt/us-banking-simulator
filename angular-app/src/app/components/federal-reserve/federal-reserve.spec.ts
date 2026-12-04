@@ -27,4 +27,25 @@ describe('FederalReserve', () => {
     expect(sim.fed().tBillAssets).toBe(0);
     expect(sim.primaryDealer().tBills).toBe(1);
   });
+
+  it('changes the rate on reserves at any time and pays the bank at that rate', async () => {
+    const fixture = TestBed.createComponent(FederalReserve);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    const sim = TestBed.inject(SimulationService);
+    sim.createTBill();
+
+    const input = element.querySelector('input')!;
+    input.value = '5';
+    input.dispatchEvent(new Event('change'));
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent!.trim() === 'Pay interest on reserves')!
+      .click();
+    await fixture.whenStable();
+
+    expect(sim.fed().iorb).toBe(5);
+    expect(sim.bank().reserveBalance).toBe(52500);
+    expect(element.querySelector('ui-policy-card strong')!.textContent).toBe('5.00%');
+  });
 });

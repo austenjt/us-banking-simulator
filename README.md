@@ -36,6 +36,8 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
 - Angular 22, with the simulation state held in signals
 - The dashboard is a hand-written [OpenUI](https://www.openui.com/) Lang layout
   ([`dashboard.ts`](angular-app/src/app/openui/dashboard.ts)); no model or backend is involved
+- The Federal Reserve's rate on reserves (default 3.90%) can be changed at any time, and paying a
+  year of interest credits the bank with new reserves
 - Shared balance sheet components that show how much each value changed
 - Responsive layout, from desktop to mobile
 

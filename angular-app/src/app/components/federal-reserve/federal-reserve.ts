@@ -14,4 +14,15 @@ import { PolicyCard } from '../../ui/policy-card';
 })
 export class FederalReserve {
   protected sim = inject(SimulationService);
+
+  onRateChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const value = parseFloat(input.value);
+    if (value >= 0 && value <= 100) {
+      this.sim.setIorb(value);
+    } else {
+      alert('Please enter a number between 0 and 100.');
+      input.value = this.sim.fed().iorb.toFixed(2);
+    }
+  }
 }

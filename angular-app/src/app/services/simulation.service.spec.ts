@@ -82,6 +82,28 @@ describe('SimulationService', () => {
     });
   });
 
+  describe('interest on reserves', () => {
+    it('starts at 3.90% and credits the bank, raising reserves and equity', () => {
+      expect(sim.fed().iorb).toBe(3.9);
+
+      sim.payInterestOnReserves();
+
+      expect(sim.bank().reserveBalance).toBe(51950);
+      expect(sim.bankEquity()).toBe(43950);
+      expect(sim.fedReserveBalances()).toBe(71950);
+      expect(sim.primaryDealer().reserveBalance).toBe(20000);
+    });
+
+    it('pays nothing at a zero rate', () => {
+      sim.setIorb(0);
+
+      sim.payInterestOnReserves();
+
+      expect(sim.bank().reserveBalance).toBe(50000);
+      expect(sim.log().at(-1)!.message).toMatch(/No interest/);
+    });
+  });
+
   describe('capital constraint', () => {
     it('can be changed before the first operation and is locked afterwards', () => {
       sim.setMinCapitalRatio(12);

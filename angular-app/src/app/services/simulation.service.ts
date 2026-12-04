@@ -17,7 +17,7 @@ export class SimulationService {
   readonly fed = signal<FedState>({
     tBillAssets: 0,
     discountWindowLoans: 0,
-    iorb: 5,
+    iorb: 3.9,
   });
 
   // Bank starts with lots of excess reserves (reflects post-QE reality).
@@ -115,6 +115,11 @@ export class SimulationService {
     if (!this.constraintLocked()) this.minCapitalRatio.set(value);
   }
 
+  /** The policy rate can change at any point in the simulation. */
+  setIorb(rate: number): void {
+    this.fed.update(f => ({ ...f, iorb: rate }));
+  }
+
   private lockConstraint(): void {
     if (!this.constraintLocked()) this.constraintLocked.set(true);
   }
@@ -128,6 +133,24 @@ export class SimulationService {
 
   private updateCustomer(id: number, updater: (c: CustomerState) => CustomerState): void {
     this.customers.update(cs => cs.map(c => (c.id === id ? updater(c) : c)));
+  }
+
+  // ── Interest on reserves ───────────────────────────────────────────────────
+
+  /** Fed pays the bank one year of interest on its reserves, in whole dollars. */
+  payInterestOnReserves(): void {
+    this.lockConstraint();
+    const rate = this.fed().iorb;
+    const interest = Math.round((this.bank().reserveBalance * rate) / 100);
+    if (interest <= 0) {
+      this.logTransaction(`No interest on reserves to pay at ${rate.toFixed(2)}%.`);
+      return;
+    }
+    this.bank.update(b => ({ ...b, reserveBalance: b.reserveBalance + interest }));
+    this.logTransaction(
+      `Fed paid the bank $${interest} interest on reserves (one year at ${rate.toFixed(2)}%). ` +
+      `NEW reserves created; bank equity rose.`
+    );
   }
 
   // ── Customer operations ────────────────────────────────────────────────────

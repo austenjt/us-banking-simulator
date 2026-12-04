@@ -10,7 +10,7 @@
     [label]="'T-bills (' + sim.primaryDealer().tBills + ')'"
     [value]="sim.primaryDealer().tBills * 1000"
   />
-  <ui-data-row [label]="'Deposits at ' + bank()" [value]="sim.primaryDealer().deposits" />
+  <ui-data-row label="Deposits" [value]="sim.primaryDealer().deposits" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Treasury auction">

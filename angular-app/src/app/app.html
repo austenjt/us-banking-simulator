@@ -2,46 +2,34 @@
 
 <div class="content">
   <div class="column customers-column">
-    <h3>Customers</h3>
-    <app-customer [customerId]="1" />
-    <app-customer [customerId]="2" />
+    <app-openui-panel [layout]="layouts.customer1" />
+    <app-openui-panel [layout]="layouts.customer2" />
   </div>
 
   <div class="column bank-column">
-    <openui-renderer
-      [library]="library"
-      [response]="bankLayout"
-      (error)="openUiErrors.set($event)"
-    />
-    @if (openUiErrors().length) {
-      <ul class="openui-errors" role="alert">
-        @for (error of openUiErrors(); track $index) {
-          <li>{{ error.message }}</li>
-        }
-      </ul>
-    }
+    <app-openui-panel [layout]="layouts.bank" />
   </div>
 
   <div class="right-section">
     <div class="right-panels">
       <div class="column dealer-column">
-        <app-primary-dealer />
+        <app-openui-panel [layout]="layouts.dealer" />
       </div>
       <div class="column fed-column">
-        <app-federal-reserve />
+        <app-openui-panel [layout]="layouts.fed" />
       </div>
       <div class="treasury-stack">
         <div class="column treasury-column">
-          <app-treasury />
+          <app-openui-panel [layout]="layouts.treasury" />
         </div>
         <div class="column stats-column">
-          <app-money-supply />
+          <app-openui-panel [layout]="layouts.moneySupply" />
         </div>
       </div>
     </div>
 
     <div class="log-panel">
-      <app-transaction-log />
+      <app-openui-panel [layout]="layouts.log" />
     </div>
   </div>
 </div>
@@ -49,7 +37,9 @@
 <footer>
   <p>
     Inspired by Lyn Alden's book
-    <a href="https://www.amazon.com/stores/author/B0CGM4XMPV/allbooks" target="_blank">Broken Money</a>,
-    Chapter 15. Reserve requirements eliminated March 2020; lending now constrained by capital ratios (Basel III).
+    <a href="https://www.amazon.com/stores/author/B0CGM4XMPV/allbooks" target="_blank"
+      >Broken Money</a
+    >, Chapter 15. Reserve requirements eliminated March 2020; lending now constrained by capital
+    ratios (Basel III).
   </p>
 </footer>

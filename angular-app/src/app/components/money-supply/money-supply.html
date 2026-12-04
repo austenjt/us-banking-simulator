@@ -1,45 +1,23 @@
-<h3>Money Supply & Debt</h3>
+<h3>Money and Debt</h3>
+<p class="role">Totals across the whole system.</p>
 
-<div class="stats-section">
-  <span class="section-label">Money Supply</span>
-  <div class="data-row">
-    <span class="label">Currency in Circulation</span>
-    <span class="value">${{ sim.currencyInCirculation() }}</span>
-  </div>
-  <div class="data-row">
-    <span class="label">Bank Deposits</span>
-    <span class="value">${{ sim.m1() - sim.currencyInCirculation() }}</span>
-  </div>
-  <div class="data-row summary-row">
-    <span class="label summary-label">M1 (Deposits + Cash)</span>
-    <span class="value summary-value">${{ sim.m1() }}</span>
-  </div>
-</div>
+<ui-ledger-panel heading="Money supply">
+  <ui-data-row label="Cash in circulation" [value]="sim.currencyInCirculation()" />
+  <ui-data-row label="Bank deposits" [value]="sim.m1() - sim.currencyInCirculation()" />
+  <ui-data-row label="M1" [value]="sim.m1()" [total]="true" />
+</ui-ledger-panel>
 
-<div class="stats-section">
-  <span class="section-label">Reserve System</span>
-  <div class="data-row">
-    <span class="label">System Reserves (at Fed)</span>
-    <span class="value">${{ sim.fedReserveBalances() }}</span>
-  </div>
-  <div class="data-row summary-row">
-    <span class="label summary-label">Monetary Base (M0)</span>
-    <span class="value summary-value">${{ sim.monetaryBase() }}</span>
-  </div>
-</div>
+<ui-ledger-panel heading="Reserve system">
+  <ui-data-row label="Reserves at the Fed" [value]="sim.fedReserveBalances()" />
+  <ui-data-row label="Monetary base (M0)" [value]="sim.monetaryBase()" [total]="true" />
+</ui-ledger-panel>
 
-<div class="stats-section">
-  <span class="section-label">Debt</span>
-  <div class="data-row">
-    <span class="label">National Debt (T-Bills)</span>
-    <span class="value debt-value">${{ sim.nationalDebt() }}</span>
-  </div>
-  <div class="data-row">
-    <span class="label">Private Debt (Loans)</span>
-    <span class="value debt-value">${{ sim.totalPrivateDebt() }}</span>
-  </div>
-  <div class="data-row summary-row">
-    <span class="label summary-label">Total System Debt</span>
-    <span class="value debt-summary-value">${{ sim.nationalDebt() + sim.totalPrivateDebt() }}</span>
-  </div>
-</div>
+<ui-ledger-panel heading="Debt">
+  <ui-data-row label="National debt" [value]="sim.nationalDebt()" />
+  <ui-data-row label="Private debt" [value]="sim.totalPrivateDebt()" />
+  <ui-data-row
+    label="Total debt"
+    [value]="sim.nationalDebt() + sim.totalPrivateDebt()"
+    [total]="true"
+  />
+</ui-ledger-panel>

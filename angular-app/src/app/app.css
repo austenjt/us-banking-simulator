@@ -3,7 +3,7 @@
 .content {
   display: flex;
   gap: 14px;
-  align-items: stretch;   /* all children grow to the same height */
+  align-items: stretch; /* all children grow to the same height */
   overflow-x: auto;
   padding-bottom: 6px;
 }
@@ -22,7 +22,7 @@
 }
 
 .log-panel {
-  margin-top: auto;   /* pushes log to the bottom of .right-section */
+  margin-top: auto; /* pushes log to the bottom of .right-section */
 }
 
 /* ── Column Base ─────────────────────────────────────────────── */
@@ -30,25 +30,10 @@
 .column {
   padding: 14px;
   background: #ffffff;
-  border: 1px solid var(--paper-dark, #D8CDAD);
+  border: 1px solid var(--ui-rule);
   border-top-width: 4px;
-  border-radius: var(--radius-md, 4px);
+  border-radius: var(--radius-md);
   flex-shrink: 0;
-
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.07),
-    0 2px 8px rgba(0, 0, 0, 0.04),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.8);
-
-  transition: box-shadow 0.2s ease, transform 0.15s ease;
-}
-
-.column:hover {
-  box-shadow:
-    0 3px 12px rgba(0, 0, 0, 0.12),
-    0 1px 4px rgba(0, 0, 0, 0.06),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.8);
-  transform: translateY(-1px);
 }
 
 /* ── Column Sizing ───────────────────────────────────────────── */
@@ -58,7 +43,10 @@
 .dealer-column,
 .fed-column,
 .treasury-column,
-.stats-column { width: 260px; flex: 0 0 260px; }
+.stats-column {
+  width: 260px;
+  flex: 0 0 260px;
+}
 
 /* ── Treasury + Stats stacked in the same column slot ────────── */
 
@@ -69,72 +57,37 @@
   flex: 0 0 260px;
 }
 
-/* ── Entity-Specific Accent Colors ──────────────────────────── */
+/* ── Entity accent edges ─────────────────────────────────────── */
 
 .customers-column {
-  border-top-color: #0B6E6E;
-  background: linear-gradient(180deg, #F2FBFB 0%, #ffffff 60px);
-}
-.customers-column h3 {
-  color: #0B6E6E;
-  border-bottom: 1px solid rgba(11, 110, 110, 0.2);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+  border-top-color: var(--accent-customer);
 }
 
 .bank-column {
-  border-top-color: #2D6A4F;
-  background: linear-gradient(180deg, #F2FBF5 0%, #ffffff 60px);
-}
-.bank-column h3 {
-  color: #2D6A4F;
-  border-bottom: 1px solid rgba(45, 106, 79, 0.2);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+  border-top-color: var(--accent-bank);
 }
 
 .dealer-column {
-  border-top-color: #C9A227;
-  background: linear-gradient(180deg, #FFFBEE 0%, #ffffff 60px);
-}
-.dealer-column h3 {
-  color: #9A7B2F;
-  border-bottom: 1px solid rgba(201, 162, 39, 0.25);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+  border-top-color: #855d00;
 }
 
 .fed-column {
-  border-top-color: #1B4332;
-  background: linear-gradient(180deg, #EDF5EE 0%, #ffffff 60px);
-}
-.fed-column h3 {
-  color: #1B4332;
-  border-bottom: 1px solid rgba(27, 67, 50, 0.22);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+  border-top-color: var(--accent-fed);
 }
 
 .treasury-column {
-  border-top-color: #9A7B2F;
-  background: linear-gradient(180deg, #FFFAE8 0%, #ffffff 60px);
-}
-.treasury-column h3 {
-  color: #7B5E0A;
-  border-bottom: 1px solid rgba(154, 123, 47, 0.28);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+  border-top-color: #8a4b22;
 }
 
 .stats-column {
-  border-top-color: #2B4499;
-  background: linear-gradient(180deg, #F2F4FB 0%, #ffffff 60px);
+  border-top-color: #2b4499;
 }
-.stats-column h3 {
-  color: #2B4499;
-  border-bottom: 1px solid rgba(43, 68, 153, 0.2);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+
+.customers-column app-openui-panel + app-openui-panel {
+  display: block;
+  margin-top: var(--ui-space-3);
+  padding-top: var(--ui-space-4);
+  border-top: 1px solid var(--ui-rule);
 }
 
 /* ── Footer ──────────────────────────────────────────────────── */
@@ -143,14 +96,10 @@ footer {
   margin-top: 18px;
   padding: 12px 24px;
   text-align: center;
-  background: linear-gradient(
-    180deg,
-    rgba(27, 67, 50, 0.03) 0%,
-    rgba(27, 67, 50, 0.06) 100%
-  );
-  border-top: 1px solid var(--paper-dark, #D8CDAD);
+  background: linear-gradient(180deg, rgba(27, 67, 50, 0.03) 0%, rgba(27, 67, 50, 0.06) 100%);
+  border-top: 1px solid var(--paper-dark, #d8cdad);
   font-family: var(--font-body, Georgia, serif);
   font-size: 0.76rem;
-  color: var(--ink-300, #6A6A52);
+  color: var(--ink-300, #6a6a52);
   letter-spacing: 0.03em;
 }

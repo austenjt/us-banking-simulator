@@ -1,24 +1,5 @@
 :host {
-  display: block;
   --entity: var(--accent-bank);
-  color: var(--ui-text);
-  font-family: var(--ui-font);
-  line-height: 1.4;
-}
-
-h3 {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--entity);
-  font-size: 1.286rem;
-}
-
-.role {
-  margin: var(--ui-space-1) 0 var(--ui-space-4);
-  color: var(--ui-text-muted);
-  font-size: var(--ui-text-sm);
-  text-wrap: balance;
 }
 
 .gauge {
@@ -51,17 +32,4 @@ h3 {
 .gauge-note {
   color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
-}
-
-.actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--ui-space-2);
-  margin-bottom: var(--ui-space-3);
-}
-
-.actions-heading {
-  grid-column: 1 / -1;
-  font-size: var(--ui-text-sm);
-  font-weight: 600;
 }

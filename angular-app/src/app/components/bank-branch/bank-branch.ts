@@ -10,7 +10,7 @@ import { PolicyCard } from '../../ui/policy-card';
   imports: [ActionButton, DataRow, LedgerPanel, PolicyCard],
   templateUrl: './bank-branch.html',
   changeDetection: ChangeDetectionStrategy.Eager,
-  styleUrl: './bank-branch.css',
+  styleUrls: ['../../ui/panel.css', './bank-branch.css'],
 })
 export class BankBranch {
   protected sim = inject(SimulationService);

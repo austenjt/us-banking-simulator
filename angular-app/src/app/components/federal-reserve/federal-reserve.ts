@@ -1,12 +1,15 @@
-import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { SimulationService } from '../../services/simulation.service';
+import { DataRow } from '../../ui/data-row';
+import { LedgerPanel } from '../../ui/ledger-panel';
+import { PolicyCard } from '../../ui/policy-card';
 
 @Component({
   selector: 'app-federal-reserve',
-  imports: [],
+  imports: [DataRow, LedgerPanel, PolicyCard],
   templateUrl: './federal-reserve.html',
   changeDetection: ChangeDetectionStrategy.Eager,
-  styleUrl: './federal-reserve.css',
+  styleUrls: ['../../ui/panel.css', './federal-reserve.css'],
 })
 export class FederalReserve {
   protected sim = inject(SimulationService);

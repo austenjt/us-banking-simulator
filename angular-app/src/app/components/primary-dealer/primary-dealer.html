@@ -1,23 +1,30 @@
 <h3>Primary Dealer</h3>
+<p class="role">
+  Required intermediary between Treasury auctions and Fed open market operations. The Fed is
+  prohibited from buying T-bills directly from the Treasury.
+</p>
 
-<p class="note">Required intermediary between Treasury auctions and Fed OMO. The Fed is prohibited from buying T-Bills directly from the Treasury.</p>
+<ui-ledger-panel heading="Assets">
+  <ui-data-row
+    [label]="'T-bills (' + sim.primaryDealer().tBills + ')'"
+    [value]="sim.primaryDealer().tBills * 1000"
+  />
+  <ui-data-row label="Reserve balance" [value]="sim.primaryDealer().reserveBalance" />
+</ui-ledger-panel>
 
-<div class="ledger-panel">
-  <div class="panel-label">Assets</div>
-  <div class="data-row">
-    <span class="label">T-Bills (inventory)</span>
-    <span class="value neutral">{{ sim.primaryDealer().tBills }}</span>
-  </div>
-  <div class="data-row">
-    <span class="label">Reserve Balance</span>
-    <span class="value">${{ sim.primaryDealer().reserveBalance }}</span>
-  </div>
+<div class="actions stacked" role="group" aria-label="Treasury auction">
+  <span class="actions-heading">Treasury auction</span>
+  <ui-action-button label="Buy T-bill at auction" (pressed)="sim.dealerBuyTBillAtAuction()" />
 </div>
 
-<div class="buttons">
-  <button class="btn-auction" (click)="sim.dealerBuyTBillAtAuction()">Buy T-Bill at Treasury Auction</button>
-  <button class="btn-omo-buy" (click)="sim.fedBuyTBillFromDealer()">Sell T-Bill to Fed&nbsp;(OMO ↑ reserves)</button>
-  <button class="btn-omo-sell" (click)="sim.fedSellTBillToDealer()">Buy T-Bill from Fed&nbsp;(QT ↓ reserves)</button>
-  <button class="btn-secondary" (click)="sim.bankBuyTBillFromDealer()">Sell T-Bill to Bank</button>
-  <button class="btn-secondary" (click)="sim.bankSellTBillToDealer()">Buy T-Bill from Bank</button>
+<div class="actions stacked" role="group" aria-label="Federal Reserve">
+  <span class="actions-heading">Federal Reserve</span>
+  <ui-action-button label="Sell to Fed (adds reserves)" (pressed)="sim.fedBuyTBillFromDealer()" />
+  <ui-action-button label="Buy from Fed (drains reserves)" (pressed)="sim.fedSellTBillToDealer()" />
+</div>
+
+<div class="actions" role="group" aria-label="Commercial bank">
+  <span class="actions-heading">Commercial bank</span>
+  <ui-action-button label="Sell to bank" (pressed)="sim.bankBuyTBillFromDealer()" />
+  <ui-action-button label="Buy from bank" (pressed)="sim.bankSellTBillToDealer()" />
 </div>

@@ -13,7 +13,7 @@ import { SimulationService } from '../../services/simulation.service';
   imports: [],
   templateUrl: './transaction-log.html',
   changeDetection: ChangeDetectionStrategy.Eager,
-  styleUrl: './transaction-log.css',
+  styleUrls: ['../../ui/panel.css', './transaction-log.css'],
 })
 export class TransactionLog {
   protected sim = inject(SimulationService);

@@ -27,6 +27,15 @@ import { ValueFormat, formatValue } from './format';
       font-weight: 700;
     }
 
+    .label {
+      color: var(--ui-text-muted);
+      font-size: var(--ui-text-sm);
+    }
+
+    :host(.total) .label {
+      color: var(--ui-text);
+    }
+
     .figures {
       display: flex;
       align-items: baseline;

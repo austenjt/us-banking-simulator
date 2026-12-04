@@ -2,40 +2,90 @@ import { TestBed } from '@angular/core/testing';
 import { App } from '../app';
 import { SimulationService } from '../services/simulation.service';
 
-describe('OpenUI bank panel', () => {
+describe('OpenUI panels', () => {
   const render = async () => {
     const fixture = TestBed.createComponent(App);
     fixture.autoDetectChanges();
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
-    const panel = () => element.querySelector('openui-renderer app-bank-branch');
-    return { fixture, element, panel };
+    const sim = TestBed.inject(SimulationService);
+    const panel = (selector: string, index = 0) =>
+      element.querySelectorAll(`openui-renderer ${selector}`)[index] as HTMLElement;
+    const press = async (host: HTMLElement, label: string) => {
+      const button = Array.from(host.querySelectorAll('button')).find(
+        (b) => b.textContent!.trim() === label,
+      )!;
+      button.click();
+      await fixture.whenStable();
+    };
+    return { fixture, element, sim, panel, press };
   };
 
-  it('renders through the OpenUI renderer without errors', async () => {
+  it('renders every panel through the OpenUI renderer without errors', async () => {
     const { element, panel } = await render();
 
-    expect(panel()?.textContent).toContain('Reserves at Fed');
+    expect(panel('app-customer', 0).querySelector('h3')!.textContent).toBe('Customer 1');
+    expect(panel('app-customer', 1).querySelector('h3')!.textContent).toBe('Customer 2');
+    for (const selector of [
+      'app-bank-branch',
+      'app-primary-dealer',
+      'app-federal-reserve',
+      'app-treasury',
+      'app-money-supply',
+      'app-transaction-log',
+    ]) {
+      expect(panel(selector), selector).toBeTruthy();
+    }
     expect(element.querySelector('.openui-errors')).toBeNull();
   });
 
-  it('updates when simulation state changes', async () => {
-    const { fixture, panel } = await render();
-    expect(panel()?.textContent).toContain('$50,000');
+  it('updates every affected panel when state changes', async () => {
+    const { fixture, sim, panel } = await render();
 
-    TestBed.inject(SimulationService).bankBorrowFromFed();
+    sim.bankBorrowFromFed();
     await fixture.whenStable();
 
-    expect(panel()?.textContent).toContain('$51,000');
+    expect(panel('app-bank-branch').textContent).toContain('$51,000');
+    expect(panel('app-federal-reserve').textContent).toContain('$71,000');
+    expect(panel('app-transaction-log').textContent).toContain('1 entry');
   });
 
-  it('runs an operation from a button inside the rendered panel', async () => {
-    const { fixture, panel } = await render();
+  it('wires customer buttons to the right customer', async () => {
+    const { sim, panel, press } = await render();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
-    panel()!.querySelector('button')!.click();
-    await fixture.whenStable();
+    await press(panel('app-customer', 1), 'Deposit paycheck');
+    await press(panel('app-customer', 1), 'Withdraw cash');
+    await press(panel('app-customer', 1), 'Deposit cash');
+    await press(panel('app-customer', 1), 'Request mortgage');
+    await press(panel('app-customer', 1), 'Buy T-bill');
+    await press(panel('app-customer', 1), 'Redeem T-bill');
 
-    expect(TestBed.inject(SimulationService).bank().discountWindowDebt).toBe(1000);
-    expect(panel()?.textContent).toContain('$51,000');
+    expect(sim.customers()[0].deposits).toBe(5000);
+    expect(sim.customers()[1]).toMatchObject({ deposits: 20000, cash: 0, properties: 1 });
+    // Six presses, plus the entry for the T-bill that the Treasury auto-issues.
+    expect(sim.log().length).toBe(7);
+    vi.restoreAllMocks();
+  });
+
+  it('wires Treasury and dealer buttons to their operations', async () => {
+    const { sim, panel, press } = await render();
+    const treasury = panel('app-treasury');
+    const dealer = panel('app-primary-dealer');
+
+    await press(treasury, 'Create T-bill');
+    await press(dealer, 'Buy T-bill at auction');
+    await press(dealer, 'Sell to Fed (adds reserves)');
+    expect(sim.fed().tBillAssets).toBe(1);
+
+    await press(dealer, 'Buy from Fed (drains reserves)');
+    await press(dealer, 'Sell to bank');
+    expect(sim.bank().tBills).toBe(1);
+
+    await press(dealer, 'Buy from bank');
+    expect(sim.primaryDealer().tBills).toBe(1);
+
+    await press(treasury, 'Spend $1,000 to Customer 1');
+    expect(sim.customers()[0].deposits).toBe(6000);
   });
 });

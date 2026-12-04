@@ -3,7 +3,13 @@ import { Component, input, output } from '@angular/core';
 @Component({
   selector: 'ui-action-button',
   template: `
-    <button type="button" class="action" [disabled]="disabled()" (click)="pressed.emit()">
+    <button
+      type="button"
+      class="action"
+      [disabled]="disabled()"
+      [attr.title]="hint() || null"
+      (click)="pressed.emit()"
+    >
       {{ label() }}
     </button>
   `,
@@ -51,5 +57,6 @@ import { Component, input, output } from '@angular/core';
 export class ActionButton {
   readonly label = input.required<string>();
   readonly disabled = input(false);
+  readonly hint = input('');
   readonly pressed = output<void>();
 }

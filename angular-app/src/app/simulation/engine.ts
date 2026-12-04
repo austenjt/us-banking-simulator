@@ -7,6 +7,7 @@ import type {
   BankFlows,
   BankId,
   BankState,
+  CapitalRule,
   CustomerState,
   DefaultEvent,
   Economy,
@@ -166,6 +167,107 @@ export function isFailing(bank: BankState): boolean {
   return (assets > 0 || equity < 0) && equity * 100 <= assets * FAILURE_RATIO;
 }
 
+// ── Capital rules ────────────────────────────────────────────────────────────
+
+/** What each kind of asset counts for under the US standardized approach (12 CFR 324.32), in %. */
+export const RISK_WEIGHTS = {
+  reserves: 0,
+  tBills: 0,
+  overnightLoans: 20,
+  mortgages: 50,
+  pastDueMortgages: 100,
+  property: 100,
+} as const;
+export type AssetClass = keyof typeof RISK_WEIGHTS;
+/** Missed monthly payments after which a mortgage is 90 days past due. */
+export const PAST_DUE_MONTHS = 3;
+/** Under risk weighting a bank must still keep this leverage ratio, in percent. */
+export const LEVERAGE_FLOOR = 4;
+/** Under risk weighting a bank pays nothing out unless this many points above the minimum. */
+export const CONSERVATION_BUFFER = 2.5;
+
+/** A bank's assets by class, with what each counts for once weighted. */
+export function riskAssetsOf(
+  economy: Economy,
+  id: BankId,
+): { asset: AssetClass; amount: number; weighted: number }[] {
+  const bank = bankOf(economy, id);
+  const mortgages = (pastDue: boolean) =>
+    economy.customers
+      .filter((c) => c.monthsBehind >= PAST_DUE_MONTHS === pastDue)
+      .reduce((sum, c) => sum + loanHeldBy(c, id), 0);
+  const amounts: Record<AssetClass, number> = {
+    reserves: Math.max(0, bank.reserveBalance),
+    tBills: bank.tBills * TBILL_VALUE,
+    overnightLoans: bank.interbankLoans,
+    mortgages: mortgages(false),
+    pastDueMortgages: mortgages(true),
+    property: bank.foreclosedProperty,
+  };
+  return (Object.keys(amounts) as AssetClass[]).map((asset) => ({
+    asset,
+    amount: amounts[asset],
+    weighted: Math.round((amounts[asset] * RISK_WEIGHTS[asset]) / 100),
+  }));
+}
+
+export const riskWeightedAssetsOf = (economy: Economy, id: BankId): number =>
+  riskAssetsOf(economy, id).reduce((sum, row) => sum + row.weighted, 0);
+
+export interface CapitalRatios {
+  leverage: number; // equity as a percent of total assets
+  total: number; // equity as a percent of risk-weighted assets; infinite if none carry any risk
+}
+
+const totalRatio = (equity: number, riskWeighted: number): number => {
+  if (riskWeighted > 0) return (equity / riskWeighted) * 100;
+  return equity >= 0 ? Infinity : -Infinity;
+};
+
+export function capitalRatiosOf(economy: Economy, id: BankId): CapitalRatios {
+  const bank = bankOf(economy, id);
+  return {
+    leverage: leverageRatioOf(bank),
+    total: totalRatio(bankEquityOf(bank), riskWeightedAssetsOf(economy, id)),
+  };
+}
+
+/** The ratios a bank would have just after making a new mortgage of this amount. */
+export function ratiosAfterLending(economy: Economy, id: BankId, amount: number): CapitalRatios {
+  const bank = bankOf(economy, id);
+  const equity = bankEquityOf(bank);
+  const added = (amount * RISK_WEIGHTS.mortgages) / 100;
+  return {
+    leverage: (equity / (bankAssetsOf(bank) + amount)) * 100,
+    total: totalRatio(equity, riskWeightedAssetsOf(economy, id) + added),
+  };
+}
+
+export interface Requirement {
+  measure: keyof CapitalRatios;
+  least: number;
+}
+
+/** What a bank must meet to take on more, or, with more demanded, to pay income out. */
+export function requirementsOf(rule: CapitalRule, toPayOut = false): Requirement[] {
+  if (rule.regime === 'leverage') return [{ measure: 'leverage', least: rule.minimum }];
+  const buffer = toPayOut ? CONSERVATION_BUFFER : 0;
+  return [
+    { measure: 'total', least: rule.minimum + buffer },
+    { measure: 'leverage', least: LEVERAGE_FLOOR },
+  ];
+}
+
+/** The first requirement these ratios miss, with the ratio that misses it. */
+export function unmetRequirement(
+  ratios: CapitalRatios,
+  rule: CapitalRule,
+  toPayOut = false,
+): (Requirement & { ratio: number }) | null {
+  const unmet = requirementsOf(rule, toPayOut).find((r) => ratios[r.measure] < r.least);
+  return unmet ? { ...unmet, ratio: ratios[unmet.measure] } : null;
+}
+
 // ── Money and reserves moving ────────────────────────────────────────────────
 // All of these change the economy they are given.
 
@@ -242,7 +344,7 @@ function netOvernight(economy: Economy): void {
  * borrows the other's spare reserves, if it has enough capital to be trusted with them, and takes
  * the rest from the discount window.
  */
-export function coverReserveShortfalls(economy: Economy, minLeverageRatio: number): Funding[] {
+export function coverReserveShortfalls(economy: Economy, rule: CapitalRule): Funding[] {
   const funding = BANK_IDS.map((bank) => ({ bank, interbank: 0, discount: 0 }));
   if (economy.banks.some((bank) => bank.reserveBalance < 0)) netOvernight(economy);
   // Calling in a loan can leave the other bank short, so go round twice.
@@ -255,7 +357,7 @@ export function coverReserveShortfalls(economy: Economy, minLeverageRatio: numbe
     const called = Math.min(-bank.reserveBalance, bank.interbankLoans);
     if (called > 0) repayOvernight(economy, other.id, called);
 
-    if (leverageRatioOf(bank) >= minLeverageRatio) {
+    if (!unmetRequirement(capitalRatiosOf(economy, id), rule)) {
       const amount = Math.min(-bank.reserveBalance, Math.max(0, other.reserveBalance));
       if (amount > 0) {
         lendOvernight(economy, other.id, amount);
@@ -278,14 +380,14 @@ export function coverReserveShortfalls(economy: Economy, minLeverageRatio: numbe
  */
 function settleReserves(
   economy: Economy,
-  minLeverageRatio: number,
+  rule: CapitalRule,
 ): { interbank: number; discount: number } {
   const before = economy.banks.map((b) => ({ ...b }));
   for (const bank of economy.banks) {
     repayOvernight(economy, bank.id, bank.interbankDebt);
     repayWindow(economy, bank.id, bank.discountWindowDebt);
   }
-  coverReserveShortfalls(economy, minLeverageRatio);
+  coverReserveShortfalls(economy, rule);
   const grown = (key: 'interbankDebt' | 'discountWindowDebt') =>
     economy.banks.reduce((sum, bank, i) => sum + Math.max(0, bank[key] - before[i][key]), 0);
   return { interbank: grown('interbankDebt'), discount: grown('discountWindowDebt') };
@@ -428,13 +530,20 @@ export function resolveFailure(
   economy: Economy,
   id: BankId,
   depositInsurance: boolean,
-  minLeverageRatio: number,
+  rule: CapitalRule,
 ): FailureEvent {
   const bank = bankOf(economy, id);
   const lender = bankOf(economy, otherBank(id));
   const depositors = depositorsOf(economy).filter((account) => account.bank === id);
-  const ratio =
-    Math.min(Math.max(minLeverageRatio, REOPENING_RATIO.least), REOPENING_RATIO.most) / 100;
+  const weighted = rule.regime === 'riskWeighted';
+  // The reopened bank meets whichever rule applies, buffer included.
+  const ratio = weighted
+    ? REOPENING_RATIO.least / 100
+    : Math.min(Math.max(rule.minimum, REOPENING_RATIO.least), REOPENING_RATIO.most) / 100;
+  const totalCapital = weighted
+    ? Math.min(rule.minimum + CONSERVATION_BUFFER, REOPENING_RATIO.most) / 100
+    : 0;
+  const forRisk = () => Math.ceil(totalCapital * riskWeightedAssetsOf(economy, id));
   let insurancePaid = 0;
   let depositorLosses = 0;
 
@@ -461,11 +570,12 @@ export function resolveFailure(
     }
     // New reserves are an asset and equity at once: solve equity = ratio × (owed + equity).
     const owed = bank.depositLiabilities + bank.discountWindowDebt + bank.interbankDebt;
-    insurancePaid = Math.ceil((ratio * owed) / (1 - ratio)) - bankEquityOf(bank);
+    const capital = Math.max(Math.ceil((ratio * owed) / (1 - ratio)), forRisk());
+    insurancePaid = capital - bankEquityOf(bank);
     bank.reserveBalance += insurancePaid;
     economy.treasury.tga -= insurancePaid;
   } else {
-    const needed = Math.ceil(ratio * bankAssetsOf(bank)) - bankEquityOf(bank);
+    const needed = Math.max(Math.ceil(ratio * bankAssetsOf(bank)), forRisk()) - bankEquityOf(bank);
     interbankLosses = writeOffInterbank(needed);
     const everyone = depositors.map((account) => ({ account, stake: account.deposits }));
     depositorLosses = takeFromDeposits(economy, everyone, needed - interbankLosses);
@@ -492,13 +602,13 @@ export function resolveFailure(
 export function resolveFailures(
   economy: Economy,
   depositInsurance: boolean,
-  minLeverageRatio: number,
+  rule: CapitalRule,
 ): FailureEvent[] {
   const events: FailureEvent[] = [];
   const next = () =>
     economy.banks.find((bank) => isFailing(bank) && !events.some((e) => e.bank === bank.id));
   for (let bank = next(); bank; bank = next()) {
-    events.push(resolveFailure(economy, bank.id, depositInsurance, minLeverageRatio));
+    events.push(resolveFailure(economy, bank.id, depositInsurance, rule));
   }
   return events;
 }
@@ -548,7 +658,7 @@ export function snapshotOf(economy: Economy, month: number, flows: MonthFlows): 
 export function stepMonth(
   start: Economy,
   settings: PolicySettings,
-  minLeverageRatio: number,
+  rule: CapitalRule,
 ): { economy: Economy; flows: MonthFlows; events: EconomyEvent[] } {
   const economy = structuredClone(start);
   const { fed, banks, customers, business, treasury, dealer } = economy;
@@ -644,13 +754,13 @@ export function stepMonth(
   fed.deferredAsset += flows.deferredChange;
 
   // 8. Each bank spends part of its income with the business and keeps the rest as capital.
-  // Below the minimum leverage ratio it may pay nothing out.
+  // Short of capital, it may pay nothing out.
   for (const bank of banks) {
     const income = loanInterest[bank.id] + bankInterest[bank.id];
     bank.undistributedIncome += income;
     flows.bankIncome += income;
     flows.byBank[bank.id].income = income;
-    if (leverageRatioOf(bank) < minLeverageRatio) continue;
+    if (unmetRequirement(capitalRatiosOf(economy, bank.id), rule, true)) continue;
     const spent = Math.max(0, Math.round((income * settings.bankSpending) / 100));
     credit(economy, business, spent);
     moveReserves(economy, bank.id, business.bank, spent);
@@ -667,7 +777,7 @@ export function stepMonth(
   fromTreasury(economy, business, flows.governmentSpending);
 
   // 10. A bank without enough capital left is closed and reopened.
-  for (const event of resolveFailures(economy, settings.depositInsurance, minLeverageRatio)) {
+  for (const event of resolveFailures(economy, settings.depositInsurance, rule)) {
     events.push(event);
     flows.bankFailures += 1;
     flows.insurancePaid += event.insurancePaid;
@@ -704,7 +814,7 @@ export function stepMonth(
     flows.billsRetired += 1;
   }
 
-  // 12. New borrowing, as far as each bank's leverage limit allows. Borrowers spend it at once.
+  // 12. New borrowing, as far as each bank's capital allows. Borrowers spend it at once.
   // Nobody gets a new loan while behind on payments or out of work.
   customers.forEach((customer, index) => {
     if (customer.loanLiabilities === 0) return;
@@ -714,8 +824,8 @@ export function stepMonth(
     );
     if (amount === 0) return;
     const bank = bankOf(economy, customer.bank);
-    const ratioAfter = (bankEquityOf(bank) / (bankAssetsOf(bank) + amount)) * 100;
-    if (customer.monthsBehind > 0 || outOfWork(index) || ratioAfter < minLeverageRatio) {
+    const short = unmetRequirement(ratiosAfterLending(economy, bank.id, amount), rule);
+    if (customer.monthsBehind > 0 || outOfWork(index) || short) {
       flows.refusedLoans += amount;
       return;
     }
@@ -727,7 +837,7 @@ export function stepMonth(
   });
 
   // 13. No reserve account ends the month overdrawn.
-  const borrowed = settleReserves(economy, minLeverageRatio);
+  const borrowed = settleReserves(economy, rule);
   flows.interbankBorrowed = borrowed.interbank;
   flows.discountBorrowed = borrowed.discount;
 

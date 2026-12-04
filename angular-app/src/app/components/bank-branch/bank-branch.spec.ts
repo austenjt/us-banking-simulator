@@ -129,4 +129,41 @@ describe('BankBranch', () => {
     expect(card.classList).toContain('warning');
     expect(card.textContent).toContain('Below the 90% minimum');
   });
+
+  it('under the leverage rule, mentions what weighting by risk would show', async () => {
+    const { element } = await render();
+
+    expect(element.textContent).toContain('Weighted by risk, its capital ratio would be 28.0%');
+    expect(element.textContent).not.toContain('Risk-weighted assets');
+  });
+
+  it('under risk weighting, shows how each kind of asset counts', async () => {
+    const { fixture, element, sim, amount } = await render();
+
+    sim.setCapitalRegime('riskWeighted');
+    await fixture.whenStable();
+
+    expect(amount('Reserves and T-bills, at 0%')).toBe('$0');
+    expect(amount('Mortgages, at 50%')).toBe('$25,000');
+    expect(amount('Weighted total')).toBe('$25,000');
+    const card = element.querySelector('ui-policy-card')!;
+    expect(card.textContent).toContain('Total capital ratio');
+    expect(card.querySelector('strong')!.textContent).toBe('28.0%');
+    expect(card.textContent).toContain('Leverage ratio 10.4%, floor 4%');
+    expect(card.classList).not.toContain('warning');
+  });
+
+  it('says when a bank may lend but not pay out', async () => {
+    const { fixture, element, sim } = await render();
+
+    sim.setCapitalRegime('riskWeighted');
+    sim.setMinCapitalRatio(27);
+    await fixture.whenStable();
+
+    const card = element.querySelector('ui-policy-card')!;
+    expect(card.classList).toContain('warning');
+    expect(card.textContent!.replace(/\s+/g, ' ')).toContain(
+      'Inside the 2.5-point buffer above 27%: it may lend, but not pay income out',
+    );
+  });
 });

@@ -14,7 +14,25 @@
       <span class="note">Shows what changes, and why</span>
     </div>
     <div class="control">
-      <label for="capitalRatio">Minimum leverage ratio (%)</label>
+      <label for="capitalRule">Capital rule</label>
+      <select
+        id="capitalRule"
+        aria-describedby="capitalRuleNote"
+        [disabled]="locked()"
+        (change)="onRegimeChange($event)"
+        title="A US community bank may choose one simple leverage ratio instead of the risk-based ratios."
+      >
+        <option value="leverage" [selected]="!weighted()">Leverage ratio</option>
+        <option value="riskWeighted" [selected]="weighted()">Weighted by risk</option>
+      </select>
+      <span class="note" id="capitalRuleNote">
+        {{ weighted() ? 'Mortgages count half; 4% leverage floor' : 'Every asset counts in full' }}
+      </span>
+    </div>
+    <div class="control">
+      <label for="capitalRatio">
+        {{ weighted() ? 'Minimum total capital ratio (%)' : 'Minimum leverage ratio (%)' }}
+      </label>
       <input
         type="number"
         id="capitalRatio"
@@ -23,9 +41,13 @@
         step="1"
         aria-describedby="capitalRatioNote"
         [value]="sim.minCapitalRatio()"
-        [disabled]="sim.constraintLocked() || tour.active()"
+        [disabled]="locked()"
         (change)="onCapitalRatioChange($event)"
-        title="Minimum equity/assets each bank must keep when it lends or buys T-bills. Reserve requirements were eliminated in March 2020; lending is constrained by capital. 8% is the US Community Bank Leverage Ratio."
+        [title]="
+          weighted()
+            ? 'Minimum equity/risk-weighted assets each bank must keep when it lends. A further 2.5 points are needed before it may pay income out. The US minimum is 8%.'
+            : 'Minimum equity/assets each bank must keep when it lends or buys T-bills. Reserve requirements were eliminated in March 2020; lending is constrained by capital. 8% is the US Community Bank Leverage Ratio.'
+        "
       />
       <span class="note" id="capitalRatioNote">
         {{

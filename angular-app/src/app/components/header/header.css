@@ -49,6 +49,7 @@ p {
 }
 
 input,
+select,
 strong {
   height: 32px;
   font-size: 1.286rem;
@@ -66,7 +67,18 @@ input {
   font-family: var(--ui-font);
 }
 
-input:focus-visible {
+select {
+  padding: 0 var(--ui-space-1);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-md);
+}
+
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid var(--gold-500);
   outline-offset: 2px;
 }
@@ -99,7 +111,8 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
-input:disabled {
+input:disabled,
+select:disabled {
   border-color: #6f9180;
   background: transparent;
   color: #fff;

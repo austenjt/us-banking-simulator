@@ -62,7 +62,11 @@ describe('SimulationService', () => {
     expect([a.interbankLoans, b.interbankLoans]).toEqual([b.interbankDebt, a.interbankDebt]);
     expect(a.discountWindowDebt + b.discountWindowDebt).toBe(sim.fed().discountWindowLoans);
     expect(sim.treasury().tBillsOutstanding).toBe(
-      sim.primaryDealer().tBills + a.tBills + b.tBills + sim.fed().tBillAssets + sum((c) => c.tBills),
+      sim.primaryDealer().tBills +
+        a.tBills +
+        b.tBills +
+        sim.fed().tBillAssets +
+        sum((c) => c.tBills),
     );
     expect(sim.fedTotalAssets()).toBe(sim.fedTotalLiabilities());
 
@@ -163,7 +167,10 @@ describe('SimulationService', () => {
       expect(sim.history()[0]).toMatchObject({ money: 108000, privateDebt: 80000 });
       expect(sim.history().at(-1)!.money).toBe(sim.m1());
       expect(sim.monthsCovered()).toBe(12);
-      const yearOfWages = sim.history().slice(-12).reduce((total, s) => total + s.wages, 0);
+      const yearOfWages = sim
+        .history()
+        .slice(-12)
+        .reduce((total, s) => total + s.wages, 0);
       expect(sim.lastYear().wages).toBe(yearOfWages);
       expect(sim.constraintLocked()).toBe(true);
       expectConsistentBooks();
@@ -351,7 +358,9 @@ describe('SimulationService', () => {
 
       expect(bank('A')).toMatchObject({ reserveBalance: 0, interbankDebt: CASH });
       expect(bank('B').interbankLoans).toBe(CASH);
-      expect(lastLog()).toMatch(/Bank A was short of reserves and borrowed \$350 overnight from Bank B/);
+      expect(lastLog()).toMatch(
+        /Bank A was short of reserves and borrowed \$350 overnight from Bank B/,
+      );
       expectConsistentBooks();
     });
 
@@ -524,7 +533,12 @@ describe('SimulationService', () => {
       expect(sim.nationalDebt()).toBe(54000);
       expect(sim.treasury().tga).toBe(782);
       expect(sim.primaryDealer().deposits).toBe(26000);
-      expect(sim.log().map((e) => e.message).join()).toMatch(/Bank A failed.*No depositor lost a dollar/);
+      expect(
+        sim
+          .log()
+          .map((e) => e.message)
+          .join(),
+      ).toMatch(/Bank A failed.*No depositor lost a dollar/);
       expectConsistentBooks();
     });
 
@@ -546,7 +560,12 @@ describe('SimulationService', () => {
       sim.defaultOnLoan(1);
 
       expect(sim.banks().map((b) => b.failures)).toEqual([1, 1]);
-      expect(sim.log().map((e) => e.message).join()).toMatch(/Bank B lost \$8,000 it had lent/);
+      expect(
+        sim
+          .log()
+          .map((e) => e.message)
+          .join(),
+      ).toMatch(/Bank B lost \$8,000 it had lent/);
       expectConsistentBooks();
     });
 
@@ -936,62 +955,157 @@ describe('SimulationService', () => {
     });
   });
 
-  it('keeps every balance sheet consistent through a long random run', () => {
-    let seed = 1;
-    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-    vi.mocked(Math.random).mockImplementation(random);
+  describe('capital weighted by risk', () => {
+    const weighted = (minimum?: number) => {
+      sim.setCapitalRegime('riskWeighted');
+      if (minimum !== undefined) sim.setMinCapitalRatio(minimum);
+    };
 
-    const operations: (() => void)[] = [
-      () => sim.depositPaycheck(1),
-      () => sim.depositPaycheck(2),
-      () => sim.shopAtBusiness(1),
-      () => sim.shopAtBusiness(2),
-      () => sim.withdrawCash(1),
-      () => sim.depositCash(1),
-      () => sim.requestPropertyLoan(1),
-      () => sim.customerBuyTBill(1),
-      () => sim.customerBuyTBill(2),
-      () => sim.matureTBill(1),
-      () => sim.matureTBill(2),
-      () => sim.matureTBill('A'),
-      () => sim.matureTBill('B'),
-      () => sim.matureTBill('dealer'),
-      () => sim.matureTBill('fed'),
-      () => sim.prepayLoan(1),
-      () => sim.prepayLoan(2),
-      () => random() < 0.05 && sim.defaultOnLoan(1),
-      () => random() < 0.05 && sim.defaultOnLoan(2),
-      () => sim.payOutBankIncome('A'),
-      () => sim.payOutBankIncome('B'),
-      () => sim.payTax(1),
-      () => sim.payTax('business'),
-      () => sim.requestPropertyLoan(2),
-      ...(['A', 'B'] as const).flatMap((id) => [
-        () => sim.bankBorrowFromFed(id),
-        () => sim.bankRepayFed(id),
-        () => sim.bankBorrowOvernight(id),
-        () => sim.bankRepayOvernight(id),
-        () => sim.bankSellLoans(id),
-        () => sim.bankBuyTBillFromDealer(id),
-        () => sim.bankSellTBillToDealer(id),
-      ]),
-      () => sim.createTBill(),
-      () => sim.dealerBuyTBillAtAuction(),
-      () => sim.fedBuyTBillFromDealer(),
-      () => sim.fedSellTBillToDealer(),
-      () => sim.treasurySpend(1),
-      () => sim.treasurySpend('business'),
-      () => sim.setIorb(Math.floor(random() * 9)),
-      () => sim.updateSettings({ deficit: -1000 }),
-      ...EXPERIMENTS.map((e) => () => sim.updateSettings(e.settings)),
-      () => sim.step(1),
-      () => sim.step(1),
-      () => sim.step(1),
-    ];
+    it('starts each rule from a minimum of 8% and locks the choice with the first action', () => {
+      sim.setMinCapitalRatio(12);
+      weighted();
+      expect(sim.capitalRule()).toEqual({ regime: 'riskWeighted', minimum: 8 });
 
-    for (let step = 0; step < 3000; step++) {
-      operations[Math.floor(random() * operations.length)]();
-      expectConsistentBooks();
-    }
+      sim.createTBill();
+      sim.setCapitalRegime('leverage');
+      expect(sim.capitalRegime()).toBe('riskWeighted');
+
+      sim.reset();
+      expect(sim.capitalRule()).toEqual({ regime: 'leverage', minimum: 8 });
+    });
+
+    it('keeps the rule when the run restarts', () => {
+      weighted(12);
+      sim.step(1);
+
+      sim.restart();
+
+      expect(sim.capitalRule()).toEqual({ regime: 'riskWeighted', minimum: 12 });
+      expect(sim.constraintLocked()).toBe(false);
+    });
+
+    it('comes with its experiment and goes with the next one', () => {
+      sim.startExperiment('riskweighted');
+      expect(sim.capitalRegime()).toBe('riskWeighted');
+
+      sim.startExperiment('typical');
+      expect(sim.capitalRegime()).toBe('leverage');
+    });
+
+    it('lends what the leverage ratio would refuse', () => {
+      expectDenied(() => sim.requestPropertyLoan(1, 30000), /denied.*leverage ratio too low/);
+
+      sim.reset();
+      weighted();
+      sim.requestPropertyLoan(1, 30000);
+
+      expect(bank('A').loanAssets).toBe(80000);
+      expect(lastLog()).toContain('Total capital ratio: 17.5%.');
+    });
+
+    it('still holds a leverage floor of 4%', () => {
+      weighted();
+
+      expectDenied(
+        () => sim.requestPropertyLoan(1, 120000),
+        /leverage ratio too low \(projected 3.7% < min 4%\)/,
+      );
+    });
+
+    it('refuses a mortgage that would take the total capital ratio below the minimum', () => {
+      weighted(27);
+
+      expectDenied(
+        () => sim.requestPropertyLoan(1, 6000),
+        /total capital ratio too low \(projected 25.0% < min 27%\)/,
+      );
+    });
+
+    it('refuses a payout inside the buffer', () => {
+      weighted(27);
+      sim.step(1);
+
+      expectDenied(() => sim.payOutBankIncome('A'), /total capital ratio at .*buffer included/);
+    });
+
+    it('lets a bank short of total capital buy T-bills, which weigh nothing', () => {
+      weighted(50);
+      sim.createTBill();
+      sim.dealerBuyTBillAtAuction();
+
+      sim.bankBuyTBillFromDealer('A');
+
+      expect(bank('A').tBills).toBe(6);
+    });
+
+    it('refuses overnight money to a borrower short of total capital', () => {
+      weighted(50);
+
+      expectDenied(() => sim.bankBorrowOvernight('A'), /refused to lend.*total capital ratio/);
+    });
   });
+
+  it.each(['leverage', 'riskWeighted'] as const)(
+    'keeps every balance sheet consistent through a long random run: %s rule',
+    (regime) => {
+      sim.setCapitalRegime(regime);
+      let seed = 1;
+      const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+      vi.mocked(Math.random).mockImplementation(random);
+
+      const operations: (() => void)[] = [
+        () => sim.depositPaycheck(1),
+        () => sim.depositPaycheck(2),
+        () => sim.shopAtBusiness(1),
+        () => sim.shopAtBusiness(2),
+        () => sim.withdrawCash(1),
+        () => sim.depositCash(1),
+        () => sim.requestPropertyLoan(1),
+        () => sim.customerBuyTBill(1),
+        () => sim.customerBuyTBill(2),
+        () => sim.matureTBill(1),
+        () => sim.matureTBill(2),
+        () => sim.matureTBill('A'),
+        () => sim.matureTBill('B'),
+        () => sim.matureTBill('dealer'),
+        () => sim.matureTBill('fed'),
+        () => sim.prepayLoan(1),
+        () => sim.prepayLoan(2),
+        () => random() < 0.05 && sim.defaultOnLoan(1),
+        () => random() < 0.05 && sim.defaultOnLoan(2),
+        () => sim.payOutBankIncome('A'),
+        () => sim.payOutBankIncome('B'),
+        () => sim.payTax(1),
+        () => sim.payTax('business'),
+        () => sim.requestPropertyLoan(2),
+        ...(['A', 'B'] as const).flatMap((id) => [
+          () => sim.bankBorrowFromFed(id),
+          () => sim.bankRepayFed(id),
+          () => sim.bankBorrowOvernight(id),
+          () => sim.bankRepayOvernight(id),
+          () => sim.bankSellLoans(id),
+          () => sim.bankBuyTBillFromDealer(id),
+          () => sim.bankSellTBillToDealer(id),
+        ]),
+        () => sim.createTBill(),
+        () => sim.dealerBuyTBillAtAuction(),
+        () => sim.fedBuyTBillFromDealer(),
+        () => sim.fedSellTBillToDealer(),
+        () => sim.treasurySpend(1),
+        () => sim.treasurySpend('business'),
+        () => sim.setIorb(Math.floor(random() * 9)),
+        () => sim.updateSettings({ deficit: -1000 }),
+        ...EXPERIMENTS.map((e) => () => sim.updateSettings(e.settings)),
+        () => sim.step(1),
+        () => sim.step(1),
+        () => sim.step(1),
+      ];
+
+      for (let step = 0; step < 3000; step++) {
+        operations[Math.floor(random() * operations.length)]();
+        expectConsistentBooks();
+      }
+      expect(sim.capitalRegime()).toBe(regime);
+    },
+  );
 });

@@ -68,8 +68,14 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   retirements change hands; one can also be matured by hand on the Treasury card
 - The primary dealer is a depositor, not a bank, so its trades with a bank or the Fed create or
   destroy deposits
-- Each bank is limited by a leverage ratio (equity / total assets, minimum 8% by default). Bank A
-  starts at 10.4% and Bank B at 9.4%
+- Each bank is limited by its capital, under one of two rules chosen in the header before the first
+  action. The default is a leverage ratio (equity / total assets, minimum 8%): Bank A starts at
+  10.4% and Bank B at 9.4%
+- The other rule weighs assets by risk, with the current US standardized weights: reserves and
+  T-bills count as nothing, overnight loans to the other bank as 20%, mortgages as 50%, or 100% once
+  three payments behind, and foreclosed homes as 100%. A bank then needs total capital of 8% of the
+  weighted assets and a leverage ratio of 4%, and 2.5 points more total capital before it may pay
+  income out. The "Capital weighted by risk" experiment shows how much further lending can go
 - A guided walkthrough, started from the header: thirteen steps from lending and repayment through
   payments, T-bills, central bank and interbank lending and a default, to ten years passing. Each
   step shades and numbers the balance sheet lines it changed, outlines the ones worth noticing
@@ -110,6 +116,9 @@ Known issues:
 5. Each bank has one mortgage borrower, so a single default can take its whole capital. Real banks
    are limited in what they may lend to one borrower
 6. T-bills have no term or discount: they pay interest monthly and are rolled over
-7. Deposit insurance is paid by the government borrowing, and reopens the bank with 8% capital or
+7. All capital is common equity, so only the total capital ratio is shown: the lower common equity
+   and Tier 1 minimums could never bind first. Nothing is charged for operational or market risk.
+   A March 2026 proposal would weigh mortgages by loan-to-value; the app uses the current rule
+8. Deposit insurance is paid by the government borrowing, and reopens the bank with 8% capital or
    so. The real FDIC fund is built from premiums on banks, with a credit line at the Treasury, and
    usually sells a failed bank to another one

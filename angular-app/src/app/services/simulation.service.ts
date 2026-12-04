@@ -4,6 +4,8 @@ import {
   BankId,
   BankState,
   BusinessState,
+  CapitalRegime,
+  CapitalRule,
   CustomerState,
   Economy,
   EconomyEvent,
@@ -30,6 +32,7 @@ import {
   bankEquityOf,
   bankOf,
   borrowAtWindow,
+  capitalRatiosOf,
   collectLoanPayment,
   coverReserveShortfalls,
   coverTreasuryShortfall,
@@ -43,6 +46,11 @@ import {
   moveReserves,
   otherBank,
   pay,
+  ratiosAfterLending,
+  requirementsOf,
+  riskAssetsOf,
+  riskWeightedAssetsOf,
+  unmetRequirement,
   repayOvernight,
   repayWindow,
   resolveFailures,
@@ -50,6 +58,8 @@ import {
   sellLoans,
   snapshotOf,
   stepMonth,
+  Requirement,
+  CapitalRatios,
 } from '../simulation/engine';
 import { DEFAULT_SETTINGS, EXPERIMENTS } from '../simulation/experiments';
 
@@ -163,6 +173,14 @@ const dollars = (amount: number): string => `$${amount.toLocaleString('en-US')}`
 
 const signed = (amount: number): string => `${amount < 0 ? '−' : '+'}${dollars(Math.abs(amount))}`;
 
+const RATIO_NAMES: Record<keyof CapitalRatios, string> = {
+  leverage: 'leverage ratio',
+  total: 'total capital ratio',
+};
+
+/** A ratio as the ledger writes it. A bank with nothing risk-weighted has no total ratio. */
+const percent = (ratio: number): string => (Number.isFinite(ratio) ? `${ratio.toFixed(1)}%` : '∞');
+
 /** What a payment from one bank's depositor to another's does to reserves, in words. */
 const reserveNote = (from: BankId, to: BankId): string =>
   from === to
@@ -183,10 +201,18 @@ export class SimulationService {
 
   // Capital constraint (replaces obsolete reserve ratio).
   // Reserve requirements were eliminated March 2020. Modern lending is constrained
-  // by capital requirements. This one is a LEVERAGE ratio: equity / total assets,
-  // with no risk weighting. The 8% default matches the Community Bank Leverage
-  // Ratio (from July 2026). Basel III's risk-weighted ratios are not modelled.
+  // by capital requirements. By default this is a LEVERAGE ratio: equity / total
+  // assets. The 8% default matches the Community Bank Leverage Ratio (from July
+  // 2026). The other regime weighs assets by risk: total capital of 8%, a 2.5-point
+  // buffer before payouts and a 4% leverage floor. All capital here is common equity,
+  // so the lower common equity and Tier 1 minimums can never bind first.
+  readonly capitalRegime = signal<CapitalRegime>('leverage');
+  /** The minimum of the ratio the regime is named for, in percent. */
   readonly minCapitalRatio = signal<number>(DEFAULT_MIN_CAPITAL_RATIO);
+  readonly capitalRule = computed<CapitalRule>(() => ({
+    regime: this.capitalRegime(),
+    minimum: this.minCapitalRatio(),
+  }));
   readonly constraintLocked = signal<boolean>(false);
 
   // ── Time ───────────────────────────────────────────────────────────────────
@@ -219,6 +245,19 @@ export class SimulationService {
   /** A bank's leverage ratio: equity as a share of total assets, in percent. */
   bankCapitalRatio(id: BankId): number {
     return leverageRatioOf(this.bank(id));
+  }
+
+  /** The leverage ratio and the total capital ratio, which weighs assets by risk. */
+  capitalRatios(id: BankId): CapitalRatios {
+    return capitalRatiosOf(this.economy(), id);
+  }
+
+  riskAssets(id: BankId): ReturnType<typeof riskAssetsOf> {
+    return riskAssetsOf(this.economy(), id);
+  }
+
+  riskWeightedAssets(id: BankId): number {
+    return riskWeightedAssetsOf(this.economy(), id);
   }
 
   /** The rate one bank charges the other overnight. */
@@ -289,6 +328,13 @@ export class SimulationService {
     if (!this.constraintLocked()) this.minCapitalRatio.set(value);
   }
 
+  /** Each regime starts from its own usual minimum. */
+  setCapitalRegime(regime: CapitalRegime): void {
+    if (this.constraintLocked() || regime === this.capitalRegime()) return;
+    this.capitalRegime.set(regime);
+    this.minCapitalRatio.set(DEFAULT_MIN_CAPITAL_RATIO);
+  }
+
   /** The policy rate can change at any point in the simulation. */
   setIorb(rate: number): void {
     this.fed.update((f) => ({ ...f, iorb: rate }));
@@ -303,6 +349,7 @@ export class SimulationService {
     this.treasury.set(openingTreasury());
     this.primaryDealer.set(openingPrimaryDealer());
     this.log.set([]);
+    this.capitalRegime.set('leverage');
     this.minCapitalRatio.set(DEFAULT_MIN_CAPITAL_RATIO);
     this.constraintLocked.set(false);
     this.stopTimer();
@@ -324,6 +371,7 @@ export class SimulationService {
       this.treasury,
       this.primaryDealer,
       this.log,
+      this.capitalRegime,
       this.minCapitalRatio,
       this.constraintLocked,
       this.month,
@@ -351,11 +399,12 @@ export class SimulationService {
     const settings = this.settings();
     const experiment = this.experimentId();
     const rate = this.fed().iorb;
-    const minimum = this.minCapitalRatio();
+    const { regime, minimum } = this.capitalRule();
     this.reset();
     this.settings.set(settings);
     this.experimentId.set(experiment);
     this.setIorb(rate);
+    this.capitalRegime.set(regime);
     this.minCapitalRatio.set(minimum);
   }
 
@@ -365,6 +414,7 @@ export class SimulationService {
     this.reset();
     this.settings.set({ ...experiment.settings });
     this.experimentId.set(id);
+    if (experiment.capitalRegime) this.setCapitalRegime(experiment.capitalRegime);
     if (experiment.policyRate !== undefined) this.setIorb(experiment.policyRate);
     this.logTransaction(`Experiment “${experiment.name}” set up. ${experiment.watch}`);
   }
@@ -438,7 +488,7 @@ export class SimulationService {
    * borrows them first. Returns a sentence about that for the ledger, or nothing.
    */
   private settle(economy: Economy): string {
-    const funding = coverReserveShortfalls(economy, this.minCapitalRatio());
+    const funding = coverReserveShortfalls(economy, this.capitalRule());
     this.setEconomy(economy);
     return funding.map((f) => this.fundingNote(f)).join('');
   }
@@ -467,7 +517,7 @@ export class SimulationService {
       const { economy, flows, events } = stepMonth(
         this.economy(),
         this.settings(),
-        this.minCapitalRatio(),
+        this.capitalRule(),
       );
       this.setEconomy(economy);
       this.pastSnapshots.update((all) => [...all, before]);
@@ -527,10 +577,10 @@ export class SimulationService {
     this.log.update((entries) => [...entries, { time: simDate(this.month()), message }]);
   }
 
-  /** Leverage ratio a bank would have after adding this much to its assets and deposits. */
-  private leverageRatioAfterExpanding(id: BankId, amount: number): number {
-    const assets = this.bankTotalAssets(id) + amount;
-    return assets > 0 ? (this.bankEquity(id) / assets) * 100 : 100;
+  /** The ratio a ledger entry should quote: the one the regime is named for. */
+  private headlineRatio(ratios: CapitalRatios): string {
+    const measure = requirementsOf(this.capitalRule())[0].measure;
+    return `${RATIO_NAMES[measure]}: ${percent(ratios[measure])}`;
   }
 
   // ── Customer operations ────────────────────────────────────────────────────
@@ -635,13 +685,14 @@ export class SimulationService {
     const economy = this.draft();
     const customer = customerOf(economy, customerId);
     const lender = bankName(customer.bank);
-    const projectedRatio = this.leverageRatioAfterExpanding(customer.bank, loanAmount);
-    const minCap = this.minCapitalRatio();
+    const projected = ratiosAfterLending(economy, customer.bank, loanAmount);
+    const short = unmetRequirement(projected, this.capitalRule());
 
-    if (projectedRatio < minCap) {
+    if (short) {
       this.logTransaction(
-        `Customer ${customerId} loan of $${loanAmount} denied by ${lender} — leverage ratio too ` +
-          `low (projected ${projectedRatio.toFixed(1)}% < min ${minCap}%). It needs more equity.`,
+        `Customer ${customerId} loan of $${loanAmount} denied by ${lender} — ` +
+          `${RATIO_NAMES[short.measure]} too low (projected ${percent(short.ratio)} < min ` +
+          `${short.least}%). It needs more equity.`,
       );
       return;
     }
@@ -651,10 +702,11 @@ export class SimulationService {
     bankOf(economy, customer.bank).loanAssets += loanAmount;
     credit(economy, customer, loanAmount); // ← new money: the loan IS the deposit
     this.setEconomy(economy);
+    const headline = this.headlineRatio(projected);
     this.logTransaction(
       `Customer ${customerId} mortgage loan $${loanAmount} for property #${customer.properties}. ` +
         `${lender} created $${loanAmount} NEW money (deposit). Reserves unchanged. ` +
-        `Leverage ratio: ${projectedRatio.toFixed(1)}%.`,
+        `${headline[0].toUpperCase()}${headline.slice(1)}.`,
     );
   }
 
@@ -678,7 +730,7 @@ export class SimulationService {
     }
     const { homeValue, depositInsurance, fedBuysNewDebt } = this.settings();
     const events: EconomyEvent[] = [foreclose(economy, customerId, homeValue)];
-    events.push(...resolveFailures(economy, depositInsurance, this.minCapitalRatio()));
+    events.push(...resolveFailures(economy, depositInsurance, this.capitalRule()));
     const { billsIssued } = coverTreasuryShortfall(economy, fedBuysNewDebt);
     const funding = this.settle(economy);
     events.forEach((event) => this.logEvent(event));
@@ -826,12 +878,13 @@ export class SimulationService {
     credit(economy, business, income);
     moveReserves(economy, id, business.bank, income);
     bank.undistributedIncome = 0;
-    const funding = coverReserveShortfalls(economy, this.minCapitalRatio());
-    const ratioAfter = leverageRatioOf(bank);
-    if (ratioAfter < this.minCapitalRatio()) {
+    const funding = coverReserveShortfalls(economy, this.capitalRule());
+    const short = unmetRequirement(capitalRatiosOf(economy, id), this.capitalRule(), true);
+    if (short) {
       this.logTransaction(
-        `${name} kept its $${income} of income — paying it out would leave its leverage ratio at ` +
-          `${ratioAfter.toFixed(1)}%, below the ${this.minCapitalRatio()}% minimum.`,
+        `${name} kept its $${income} of income — paying it out would leave its ` +
+          `${RATIO_NAMES[short.measure]} at ${percent(short.ratio)}, below the ${short.least}% ` +
+          `minimum${short.measure === 'total' ? ', buffer included' : ''}.`,
       );
       return;
     }
@@ -890,12 +943,12 @@ export class SimulationService {
     }
     const economy = this.draft();
     lendOvernight(economy, otherBank(id), RESERVE_LOAN);
-    const ratio = leverageRatioOf(bankOf(economy, id));
-    if (ratio < this.minCapitalRatio()) {
+    const short = unmetRequirement(capitalRatiosOf(economy, id), this.capitalRule());
+    if (short) {
       this.logTransaction(
-        `${lender} refused to lend to ${name} overnight — it would leave the borrower's leverage ` +
-          `ratio at ${ratio.toFixed(1)}%, below the ${this.minCapitalRatio()}% minimum. The ` +
-          `discount window is still open.`,
+        `${lender} refused to lend to ${name} overnight — it would leave the borrower's ` +
+          `${RATIO_NAMES[short.measure]} at ${percent(short.ratio)}, below the ${short.least}% ` +
+          `minimum. The discount window is still open.`,
       );
       return;
     }
@@ -969,16 +1022,21 @@ export class SimulationService {
       this.logTransaction(`${name} T-Bill purchase denied — insufficient reserves to pay for it.`);
       return;
     }
-    const before = leverageRatioOf(bank);
+    const before = capitalRatiosOf(economy, id);
     bank.tBills += 1;
     dealer.tBills -= 1;
     credit(economy, dealer, TBILL_VALUE);
     moveReserves(economy, id, dealer.bank, TBILL_VALUE);
-    const after = leverageRatioOf(bank);
-    if (after < this.minCapitalRatio() && after < before) {
+    const after = capitalRatiosOf(economy, id);
+    // Only a ratio that is short and that the purchase makes worse stands in the way.
+    const short = requirementsOf(this.capitalRule()).find(
+      ({ measure, least }: Requirement) =>
+        after[measure] < least && after[measure] < before[measure],
+    );
+    if (short) {
       this.logTransaction(
-        `${name} T-Bill purchase denied — leverage ratio too low ` +
-          `(projected ${after.toFixed(1)}% < min ${this.minCapitalRatio()}%).`,
+        `${name} T-Bill purchase denied — ${RATIO_NAMES[short.measure]} too low ` +
+          `(projected ${percent(after[short.measure])} < min ${short.least}%).`,
       );
       return;
     }

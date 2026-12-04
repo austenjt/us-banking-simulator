@@ -235,4 +235,23 @@ describe('OpenUI panels', () => {
     await press(treasury, "Fed's");
     expect(sim.fed().tBillAssets).toBe(29);
   });
+
+  it('switches the capital rule from the header until the first action', async () => {
+    const { fixture, element, sim, panel } = await render();
+    const rule = element.querySelector<HTMLSelectElement>('#capitalRule')!;
+
+    rule.value = 'riskWeighted';
+    rule.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+
+    expect(sim.capitalRegime()).toBe('riskWeighted');
+    expect(element.querySelector('label[for="capitalRatio"]')!.textContent).toContain(
+      'total capital ratio',
+    );
+    expect(panel('app-bank-branch', 1).textContent).toContain('Risk-weighted assets');
+
+    sim.createTBill();
+    await fixture.whenStable();
+    expect(rule.disabled).toBe(true);
+  });
 });

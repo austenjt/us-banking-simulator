@@ -1,4 +1,4 @@
-import type { PolicySettings } from '../models/simulation.models';
+import type { CapitalRegime, PolicySettings } from '../models/simulation.models';
 
 export interface Experiment {
   id: string;
@@ -6,6 +6,7 @@ export interface Experiment {
   watch: string; // what to look for while it runs
   settings: PolicySettings;
   policyRate?: number; // rate on reserves to start with, if not the opening one
+  capitalRegime?: CapitalRegime; // if not the leverage ratio
 }
 
 /** The behaviour shared by experiments that do not say otherwise. */
@@ -149,6 +150,26 @@ export const EXPERIMENTS: readonly Experiment[] = [
       jobLoss: true,
       homeValue: 60,
       newBorrowing: 8,
+      repayment: 5,
+      saving: 5,
+      bankSpending: 80,
+      deficit: 500,
+      fedBuysNewDebt: false,
+    },
+  },
+  {
+    id: 'riskweighted',
+    name: 'Capital weighted by risk',
+    watch:
+      'Borrowing is fast, and a mortgage now counts only half against capital. In its fourth year ' +
+      'Bank A drops below an 8% leverage ratio and goes on lending, and by the twentieth Bank B ' +
+      'is down to the buffer that limits payouts. Go back to month 0 and set the capital rule to ' +
+      'the leverage ratio: loans are then refused from the fourth year, and after twenty years ' +
+      'private debt is about a third lower.',
+    capitalRegime: 'riskWeighted',
+    settings: {
+      ...USUAL,
+      newBorrowing: 20,
       repayment: 5,
       saving: 5,
       bankSpending: 80,

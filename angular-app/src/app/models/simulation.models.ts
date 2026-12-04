@@ -5,6 +5,17 @@ export interface FedState {
   iorb: number;                 // Interest on Reserve Balances (policy rate %)
 }
 
+/**
+ * The capital requirements the banks live under: one leverage ratio, as a community bank may
+ * choose, or ratios in which assets count by how risky they are.
+ */
+export type CapitalRegime = 'leverage' | 'riskWeighted';
+
+export interface CapitalRule {
+  regime: CapitalRegime;
+  minimum: number;             // %, of the leverage ratio or of the total capital ratio
+}
+
 /** The two commercial banks. */
 export type BankId = 'A' | 'B';
 

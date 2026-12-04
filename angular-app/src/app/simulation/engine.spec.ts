@@ -1,6 +1,7 @@
 import {
   BankId,
   BankState,
+  CapitalRule,
   Economy,
   MonthFlows,
   PolicySettings,
@@ -9,6 +10,7 @@ import {
   addFlows,
   bankEquityOf,
   bankOf,
+  capitalRatiosOf,
   coverReserveShortfalls,
   coverTreasuryShortfall,
   credit,
@@ -22,6 +24,11 @@ import {
   loanHeldBy,
   loanPaymentDue,
   pay,
+  ratiosAfterLending,
+  requirementsOf,
+  riskAssetsOf,
+  riskWeightedAssetsOf,
+  unmetRequirement,
   resolveFailure,
   resolveFailures,
   saleableLoans,
@@ -30,6 +37,8 @@ import {
   stepMonth,
 } from './engine';
 import { DEFAULT_SETTINGS, EXPERIMENTS } from './experiments';
+
+const leverage = (minimum: number): CapitalRule => ({ regime: 'leverage', minimum });
 
 const bank = (
   id: BankId,
@@ -146,11 +155,12 @@ const run = (
   months: number,
   start: Economy = opening(),
   check = false,
+  rule = leverage(8),
 ) => {
   let economy = start;
   let flows: MonthFlows = emptyFlows();
   for (let month = 1; month <= months; month++) {
-    const result = stepMonth(economy, settings, 8);
+    const result = stepMonth(economy, settings, rule);
     economy = result.economy;
     flows = addFlows(flows, result.flows);
     if (check) expectBalanced(economy, month);
@@ -162,7 +172,7 @@ describe('monthly engine', () => {
   it('moves one month of wages, taxes, payments and loans', () => {
     const start = opening();
 
-    const { economy, flows } = stepMonth(start, DEFAULT_SETTINGS, 8);
+    const { economy, flows } = stepMonth(start, DEFAULT_SETTINGS, leverage(8));
 
     expect(start).toEqual(opening());
     expect(flows).toMatchObject({
@@ -194,7 +204,10 @@ describe('monthly engine', () => {
       const start = opening();
       start.fed.iorb = experiment.policyRate ?? start.fed.iorb;
 
-      run(experiment.settings, 600, start, true);
+      run(experiment.settings, 600, start, true, {
+        regime: experiment.capitalRegime ?? 'leverage',
+        minimum: 8,
+      });
     });
   }
 
@@ -279,7 +292,7 @@ describe('monthly engine', () => {
     credit(start, start.business, 50);
     bankOf(start, 'A').reserveBalance += 50;
 
-    const { economy, flows } = stepMonth(start, DEFAULT_SETTINGS, 8);
+    const { economy, flows } = stepMonth(start, DEFAULT_SETTINGS, leverage(8));
 
     expect(economy.fed.deferredAsset).toBe(0);
     expect(flows.deferredChange).toBe(-50);
@@ -289,8 +302,8 @@ describe('monthly engine', () => {
   it('sells new T-bills to the dealer, or leaves them with the Fed', () => {
     const settings = { ...DEFAULT_SETTINGS, deficit: 2000 };
 
-    const saved = stepMonth(opening(), settings, 8);
-    const bought = stepMonth(opening(), { ...settings, fedBuysNewDebt: true }, 8);
+    const saved = stepMonth(opening(), settings, leverage(8));
+    const bought = stepMonth(opening(), { ...settings, fedBuysNewDebt: true }, leverage(8));
 
     expect(saved.flows).toMatchObject({ billsIssued: 2, billsIssuedToFed: 0 });
     expect(saved.economy.dealer.tBills).toBe(2);
@@ -299,7 +312,7 @@ describe('monthly engine', () => {
   });
 
   it('refuses new loans that would breach the minimum leverage ratio', () => {
-    const { flows, economy } = stepMonth(opening(), DEFAULT_SETTINGS, 25);
+    const { flows, economy } = stepMonth(opening(), DEFAULT_SETTINGS, leverage(25));
 
     expect(flows.newLoans).toBe(0);
     expect(flows.refusedLoans).toBe(533);
@@ -307,7 +320,7 @@ describe('monthly engine', () => {
   });
 
   it('pays nothing out while below the minimum leverage ratio', () => {
-    const { flows, economy } = stepMonth(opening(), DEFAULT_SETTINGS, 25);
+    const { flows, economy } = stepMonth(opening(), DEFAULT_SETTINGS, leverage(25));
 
     expect(flows.bankSpent).toBe(0);
     expect(economy.banks[0].undistributedIncome + economy.banks[1].undistributedIncome).toBe(
@@ -331,7 +344,7 @@ describe('two banks', () => {
     const economy = opening();
     fromTreasury(economy, economy.dealer, -20000);
 
-    const funding = coverReserveShortfalls(economy, 8);
+    const funding = coverReserveShortfalls(economy, leverage(8));
 
     expect(funding).toEqual([{ bank: 'B', interbank: 2000, discount: 0 }]);
     expect(economy.banks[0]).toMatchObject({ reserveBalance: 10000, interbankLoans: 2000 });
@@ -343,7 +356,7 @@ describe('two banks', () => {
     const economy = opening();
     fromTreasury(economy, economy.dealer, -20000);
 
-    const funding = coverReserveShortfalls(economy, 50);
+    const funding = coverReserveShortfalls(economy, leverage(50));
 
     expect(funding).toEqual([{ bank: 'B', interbank: 0, discount: 2000 }]);
     expectBalanced(economy, 0);
@@ -354,7 +367,7 @@ describe('two banks', () => {
     fromTreasury(economy, economy.business, -11500);
     fromTreasury(economy, economy.dealer, -20000);
 
-    const funding = coverReserveShortfalls(economy, 8);
+    const funding = coverReserveShortfalls(economy, leverage(8));
 
     expect(funding).toEqual([{ bank: 'B', interbank: 500, discount: 1500 }]);
     expectBalanced(economy, 0);
@@ -365,7 +378,7 @@ describe('two banks', () => {
     lendOvernight(economy, 'A', 12000);
     fromTreasury(economy, economy.customers[0], -1000);
 
-    const funding = coverReserveShortfalls(economy, 8);
+    const funding = coverReserveShortfalls(economy, leverage(8));
 
     expect(funding).toEqual([]);
     expect(economy.banks[0]).toMatchObject({ reserveBalance: 0, interbankLoans: 11000 });
@@ -378,7 +391,7 @@ describe('two banks', () => {
     lendOvernight(economy, 'B', 20000);
     fromTreasury(economy, economy.dealer, -30000);
 
-    coverReserveShortfalls(economy, 8);
+    coverReserveShortfalls(economy, leverage(8));
 
     expect(economy.banks.map((b) => Math.min(b.interbankLoans, b.interbankDebt))).toEqual([0, 0]);
     expectBalanced(economy, 0);
@@ -388,7 +401,7 @@ describe('two banks', () => {
     const start = opening();
     lendOvernight(start, 'A', 6000);
 
-    const { economy, flows } = stepMonth(start, settingsOf('recirculation'), 8);
+    const { economy, flows } = stepMonth(start, settingsOf('recirculation'), leverage(8));
 
     expect(economy.banks.map((b) => b.interbankDebt)).toEqual([0, 0]);
     // Bank A earns $20 on the loan, 3.95% on $6,000, and Bank B pays it.
@@ -414,8 +427,8 @@ describe('two banks', () => {
 
     // The TGA's balance is spent at Bank A, and more besides, paid for with bills sold to the dealer.
     const settings = { ...DEFAULT_SETTINGS, deficit: 36000 };
-    const trusted = stepMonth(start, settings, 8);
-    const distrusted = stepMonth(start, settings, 100);
+    const trusted = stepMonth(start, settings, leverage(8));
+    const distrusted = stepMonth(start, settings, leverage(100));
 
     expect(trusted.flows.interbankBorrowed).toBeGreaterThan(0);
     expect(distrusted.flows.interbankBorrowed).toBe(0);
@@ -459,7 +472,7 @@ describe('two banks', () => {
     const start = opening();
     sellLoans(start, 'A', 10000);
 
-    const { economy, flows } = stepMonth(start, DEFAULT_SETTINGS, 8);
+    const { economy, flows } = stepMonth(start, DEFAULT_SETTINGS, leverage(8));
 
     // A fifth of Customer 1's $250 interest and $208 principal now goes to Bank B.
     expect(economy.customers[0].loanSold).toBe(10000 - 42);
@@ -521,7 +534,7 @@ describe('defaults and bank failure', () => {
     const start = opening();
     start.customers[0].monthsBehind = 5;
 
-    const { economy } = stepMonth(start, DEFAULT_SETTINGS, 8);
+    const { economy } = stepMonth(start, DEFAULT_SETTINGS, leverage(8));
 
     expect(economy.customers[0].monthsBehind).toBe(0);
   });
@@ -529,7 +542,7 @@ describe('defaults and bank failure', () => {
   it('closes a bank whose losses use up its capital and reopens it with deposits intact', () => {
     let economy = opening();
     for (let month = 1; month <= 60; month++) {
-      const result = stepMonth(economy, jobLoss, 8);
+      const result = stepMonth(economy, jobLoss, leverage(8));
       expectBalanced(result.economy, month);
       if (result.events.length) {
         expect(result.events.map((e) => e.type)).toEqual(['default', 'failure']);
@@ -561,7 +574,7 @@ describe('defaults and bank failure', () => {
     expect(flows).toMatchObject({ defaults: 1, bankFailures: 0 });
     expect(leverageRatioOf(economy.banks[0])).toBeLessThan(8);
     expect(flows.byBank.A.spent).toBeLessThan(flows.byBank.A.income);
-    expect(stepMonth(economy, jobLoss, 8).flows.byBank.A.spent).toBe(0);
+    expect(stepMonth(economy, jobLoss, leverage(8)).flows.byBank.A.spent).toBe(0);
   });
 
   it('shares a loss only among deposits above the insured limit', () => {
@@ -573,7 +586,7 @@ describe('defaults and bank failure', () => {
     economy.treasury.tBillsOutstanding += 350;
     foreclose(economy, 1, 0);
 
-    const event = resolveFailure(economy, 'A', true, 8);
+    const event = resolveFailure(economy, 'A', true, leverage(8));
 
     // A $43,000 hole against $410,000 of deposits, of which $150,000 is uninsured.
     expect(event.depositorLosses).toBe(15731);
@@ -581,7 +594,7 @@ describe('defaults and bank failure', () => {
     expect(economy.customers[0].deposits).toBe(10000);
     expect(economy.dealer.deposits).toBe(40000);
     coverTreasuryShortfall(economy, false);
-    coverReserveShortfalls(economy, 8);
+    coverReserveShortfalls(economy, leverage(8));
     expectBalanced(economy, 0);
   });
 
@@ -589,7 +602,7 @@ describe('defaults and bank failure', () => {
     const economy = opening();
     foreclose(economy, 1, 70);
 
-    const event = resolveFailure(economy, 'A', false, 8);
+    const event = resolveFailure(economy, 'A', false, leverage(8));
 
     expect(event.depositorLosses).toBe(12160);
     expect(bankEquityOf(economy.banks[0])).toBe(4160);
@@ -608,7 +621,7 @@ describe('defaults and bank failure', () => {
       lendOvernight(economy, 'B', 10000);
       foreclose(economy, 1, homeValue);
 
-      const event = resolveFailure(economy, 'A', insured, 8);
+      const event = resolveFailure(economy, 'A', insured, leverage(8));
 
       expect(event).toMatchObject({ interbankLosses: lost, depositorLosses: 0 });
       expect(economy.banks[1].interbankLoans).toBe(10000 - lost);
@@ -621,7 +634,7 @@ describe('defaults and bank failure', () => {
     lendOvernight(economy, 'B', 10000);
     foreclose(economy, 1, 70);
 
-    const events = resolveFailures(economy, true, 8);
+    const events = resolveFailures(economy, true, leverage(8));
 
     expect(events.map((e) => [e.bank, e.interbankLosses])).toEqual([
       ['A', 8000],
@@ -629,7 +642,7 @@ describe('defaults and bank failure', () => {
     ]);
     expect(economy.banks.map((b) => b.failures)).toEqual([1, 1]);
     coverTreasuryShortfall(economy, false);
-    coverReserveShortfalls(economy, 8);
+    coverReserveShortfalls(economy, leverage(8));
     expectBalanced(economy, 0);
   });
 
@@ -641,5 +654,138 @@ describe('defaults and bank failure', () => {
     expect(isFailing(bank)).toBe(true);
     bank.depositLiabilities = 65659;
     expect(isFailing(bank)).toBe(false);
+  });
+});
+
+describe('capital weighted by risk', () => {
+  const weighted = (minimum = 8): CapitalRule => ({ regime: 'riskWeighted', minimum });
+
+  it('counts reserves and T-bills as nothing and a current mortgage as half', () => {
+    const economy = opening();
+
+    expect(riskWeightedAssetsOf(economy, 'A')).toBe(25000);
+    expect(riskWeightedAssetsOf(economy, 'B')).toBe(15000);
+    expect(capitalRatiosOf(economy, 'A').total).toBeCloseTo(28);
+    expect(capitalRatiosOf(economy, 'A').leverage).toBeCloseTo(10.45, 1);
+  });
+
+  it('counts a mortgage in full once it is three payments behind', () => {
+    const economy = opening();
+
+    economy.customers[0].monthsBehind = 2;
+    expect(riskWeightedAssetsOf(economy, 'A')).toBe(25000);
+
+    economy.customers[0].monthsBehind = 3;
+    expect(riskWeightedAssetsOf(economy, 'A')).toBe(50000);
+  });
+
+  it('counts overnight loans at a fifth and foreclosed homes in full', () => {
+    const economy = opening();
+    lendOvernight(economy, 'B', 10000);
+    foreclose(economy, 2, 90);
+
+    const rows = Object.fromEntries(riskAssetsOf(economy, 'B').map((r) => [r.asset, r.weighted]));
+
+    expect(rows).toEqual({
+      reserves: 0,
+      tBills: 0,
+      overnightLoans: 2000,
+      mortgages: 0,
+      pastDueMortgages: 0,
+      property: 27000,
+    });
+  });
+
+  it('counts each bank’s part of a sold loan on that bank', () => {
+    const economy = opening();
+
+    sellLoans(economy, 'A', 10000);
+
+    expect(riskWeightedAssetsOf(economy, 'A')).toBe(20000);
+    expect(riskWeightedAssetsOf(economy, 'B')).toBe(20000);
+  });
+
+  it('allows a mortgage that the leverage ratio would refuse, down to a floor of its own', () => {
+    const economy = opening();
+    const more = ratiosAfterLending(economy, 'A', 30000);
+    const muchMore = ratiosAfterLending(economy, 'A', 120000);
+
+    expect(unmetRequirement(more, leverage(8))).toMatchObject({ measure: 'leverage' });
+    expect(unmetRequirement(more, weighted())).toBeNull();
+    expect(unmetRequirement(muchMore, weighted())).toMatchObject({ measure: 'leverage', least: 4 });
+  });
+
+  it('asks for the buffer before a payout but not before a loan', () => {
+    const ratios = { leverage: 6, total: 9 };
+
+    expect(unmetRequirement(ratios, weighted())).toBeNull();
+    expect(unmetRequirement(ratios, weighted(), true)).toMatchObject({
+      measure: 'total',
+      least: 10.5,
+      ratio: 9,
+    });
+    expect(requirementsOf(leverage(8), true)).toEqual(requirementsOf(leverage(8)));
+  });
+
+  it('lets a bank inside the buffer lend while it keeps its income', () => {
+    // Bank A's total capital ratio opens at 28%: above a 27% minimum, short of 29.5%.
+    const { flows } = stepMonth(opening(), DEFAULT_SETTINGS, weighted(27));
+
+    expect(flows.byBank.A.spent).toBe(0);
+    expect(flows.newLoans).toBeGreaterThan(0);
+  });
+
+  for (const insured of [true, false]) {
+    it(`reopens a failed bank above the buffer, ${insured ? '' : 'un'}insured`, () => {
+      const economy = opening();
+      const a = bankOf(economy, 'A');
+      foreclose(economy, 1, 100);
+      // Homes worth far less than the bank counted them at.
+      a.undistributedIncome -= a.foreclosedProperty - 43000;
+      a.foreclosedProperty = 43000;
+
+      resolveFailure(economy, 'A', insured, weighted(15));
+
+      const ratios = capitalRatiosOf(economy, 'A');
+      // 15% and the buffer, on homes that count in full, asks for more than 8% of all assets.
+      expect(ratios.total).toBeGreaterThanOrEqual(17.5);
+      expect(ratios.leverage).toBeGreaterThan(10);
+      expect(unmetRequirement(ratios, weighted(15), true)).toBeNull();
+      coverTreasuryShortfall(economy, false);
+      expectBalanced(economy, 0);
+    });
+  }
+
+  describe('the experiment', () => {
+    const experiment = EXPERIMENTS.find((e) => e.id === 'riskweighted')!;
+
+    /** The first month, if any within twenty years, after which each thing is true. */
+    const turningPoints = (rule: CapitalRule) => {
+      let economy = opening();
+      const first: Record<string, number> = {};
+      for (let month = 1; month <= 240; month++) {
+        const result = stepMonth(economy, experiment.settings, rule);
+        economy = result.economy;
+        if (result.flows.refusedLoans > 0) first['refused'] ??= month;
+        if (capitalRatiosOf(economy, 'A').leverage < 8) first['A under 8% leverage'] ??= month;
+        if (capitalRatiosOf(economy, 'B').total < 10.5) first['B in the buffer'] ??= month;
+      }
+      return { first, debt: snapshotOf(economy, 240, emptyFlows()).privateDebt };
+    };
+
+    const yearOf = (month: number) => Math.ceil(month / 12);
+
+    it('does what its description says', () => {
+      expect(experiment.capitalRegime).toBe('riskWeighted');
+      const byRisk = turningPoints(weighted());
+      const byLeverage = turningPoints(leverage(8));
+
+      expect(yearOf(byRisk.first['A under 8% leverage'])).toBe(4);
+      expect(yearOf(byRisk.first['B in the buffer'])).toBe(20);
+      expect(byRisk.first['refused']).toBeUndefined();
+      expect(yearOf(byLeverage.first['refused'])).toBe(4);
+      expect(byLeverage.debt / byRisk.debt).toBeGreaterThan(0.6);
+      expect(byLeverage.debt / byRisk.debt).toBeLessThan(0.72);
+    });
   });
 });

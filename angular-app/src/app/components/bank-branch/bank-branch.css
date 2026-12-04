@@ -34,6 +34,12 @@
   font-size: var(--ui-text-sm);
 }
 
+.other-ratio {
+  margin: var(--ui-space-1) 0 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+}
+
 .failed {
   margin: var(--ui-space-2) 0 0;
   color: var(--ui-loss);

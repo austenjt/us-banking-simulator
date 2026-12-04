@@ -134,6 +134,21 @@ describe('OpenUI panels', () => {
     expect(sim.settings().deficit).toBe(1200);
   });
 
+  it('hides the sliders and charts on request', async () => {
+    const { panel, press } = await render();
+    const time = panel('app-timeline');
+
+    await press(time, 'Hide charts');
+
+    expect(time.querySelector('ui-line-chart')).toBeNull();
+    expect(time.querySelector('input[type="range"]')).toBeNull();
+    expect(time.querySelector('.gap')).toBeTruthy();
+
+    await press(time, 'Show charts');
+
+    expect(time.querySelectorAll('ui-line-chart').length).toBe(2);
+  });
+
   it('reads a chart with the arrow keys', async () => {
     const { fixture, sim, panel } = await render();
     sim.step(3);

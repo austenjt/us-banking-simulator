@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { PolicySettings } from '../../models/simulation.models';
 import { MAX_MONTHS, SimulationService, simDate } from '../../services/simulation.service';
 import { EXPERIMENTS } from '../../simulation/experiments';
@@ -40,6 +40,9 @@ export class Timeline {
   protected readonly sliders = SLIDERS;
   protected readonly maxMonths = MAX_MONTHS;
   protected readonly dateOf = simDate;
+
+  /** The sliders and charts can be put away to bring the balance sheets into view. */
+  protected readonly chartsShown = signal(true);
 
   protected readonly experiment = computed(() =>
     EXPERIMENTS.find((e) => e.id === this.sim.experimentId()),

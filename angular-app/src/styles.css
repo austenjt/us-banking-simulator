@@ -34,6 +34,10 @@
   --ui-space-3: 12px;
   --ui-space-4: 20px;
 
+  /* Five dashboard columns never wrap; narrower windows scroll sideways. */
+  --ui-column-min: 230px;
+  --ui-board-min: calc(5 * var(--ui-column-min) + 4 * var(--ui-space-3));
+
   --radius-md: 4px;
   --radius-lg: 8px;
 }
@@ -60,6 +64,10 @@ body {
   color: var(--ui-text);
   font-family: var(--ui-font);
   line-height: 1.5;
+}
+
+body {
+  container-type: inline-size;
 }
 
 a {

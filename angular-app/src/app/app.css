@@ -5,6 +5,21 @@
   margin: 0 auto;
 }
 
+/* Phones stack the panels instead of scrolling sideways. */
+@media (min-width: 700px) {
+  :host {
+    min-width: var(--ui-board-min);
+  }
+}
+
+app-header,
+footer {
+  display: block;
+  position: sticky;
+  left: var(--ui-space-3);
+  width: min(100%, 100cqw);
+}
+
 footer {
   margin-top: var(--ui-space-4);
   color: var(--ui-text-muted);

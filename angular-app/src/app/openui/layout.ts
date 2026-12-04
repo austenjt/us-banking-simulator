@@ -17,12 +17,35 @@ import { OpenUiAdapter } from './panels';
   styles: `
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(var(--ui-column-min), 1fr));
       align-items: start;
       gap: var(--ui-space-3);
     }
 
+    /* One row of columns; the window scrolls sideways when they do not fit. */
+    @media (min-width: 700px) {
+      .grid {
+        position: relative;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(var(--ui-column-min), 1fr);
+        grid-template-columns: none;
+      }
+
+      /* Keeps a margin after the last column when scrolled all the way right. */
+      .grid::after {
+        content: '';
+        position: absolute;
+        left: 100%;
+        width: var(--ui-space-3);
+        height: 1px;
+      }
+    }
+
+    /* Stays within the window while the columns scroll sideways. */
     .ledger {
+      position: sticky;
+      left: var(--ui-space-3);
+      width: min(100%, 100cqw);
       margin-top: var(--ui-space-3);
     }
 

@@ -1,105 +1,13 @@
-/* ── Main Content ────────────────────────────────────────────── */
-
-.content {
-  display: flex;
-  gap: 14px;
-  align-items: stretch; /* all children grow to the same height */
-  overflow-x: auto;
-  padding-bottom: 6px;
-}
-
-/* ── Right section: cols 3-5 above, log pinned at bottom ─────── */
-
-.right-section {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.right-panels {
-  display: flex;
-  gap: 14px;
-}
-
-.log-panel {
-  margin-top: auto; /* pushes log to the bottom of .right-section */
-}
-
-/* ── Column Base ─────────────────────────────────────────────── */
-
-.column {
-  padding: 14px;
-  background: #ffffff;
-  border: 1px solid var(--ui-rule);
-  border-top-width: 4px;
-  border-radius: var(--radius-md);
-  flex-shrink: 0;
-}
-
-/* ── Column Sizing ───────────────────────────────────────────── */
-
-.customers-column,
-.bank-column,
-.dealer-column,
-.fed-column,
-.treasury-column,
-.stats-column {
-  width: 260px;
-  flex: 0 0 260px;
-}
-
-/* ── Treasury + Stats stacked in the same column slot ────────── */
-
-.treasury-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  flex: 0 0 260px;
-}
-
-/* ── Entity accent edges ─────────────────────────────────────── */
-
-.customers-column {
-  border-top-color: var(--accent-customer);
-}
-
-.bank-column {
-  border-top-color: var(--accent-bank);
-}
-
-.dealer-column {
-  border-top-color: #855d00;
-}
-
-.fed-column {
-  border-top-color: var(--accent-fed);
-}
-
-.treasury-column {
-  border-top-color: #8a4b22;
-}
-
-.stats-column {
-  border-top-color: #2b4499;
-}
-
-.customers-column app-openui-panel + app-openui-panel {
+:host {
   display: block;
-  margin-top: var(--ui-space-3);
-  padding-top: var(--ui-space-4);
-  border-top: 1px solid var(--ui-rule);
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
 }
-
-/* ── Footer ──────────────────────────────────────────────────── */
 
 footer {
-  margin-top: 18px;
-  padding: 12px 24px;
+  margin-top: var(--ui-space-4);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
   text-align: center;
-  background: linear-gradient(180deg, rgba(27, 67, 50, 0.03) 0%, rgba(27, 67, 50, 0.06) 100%);
-  border-top: 1px solid var(--paper-dark, #d8cdad);
-  font-family: var(--font-body, Georgia, serif);
-  font-size: 0.76rem;
-  color: var(--ink-300, #6a6a52);
-  letter-spacing: 0.03em;
 }

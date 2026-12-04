@@ -1,9 +1,5 @@
 :host {
   --entity: var(--ui-text);
-  padding: var(--ui-space-3);
-  border: 1px solid var(--ui-rule);
-  border-radius: var(--radius-md);
-  background: var(--ui-surface);
 }
 
 .log-header {
@@ -22,7 +18,7 @@
 }
 
 .log {
-  height: 200px;
+  height: 88px;
   overflow-y: auto;
 }
 

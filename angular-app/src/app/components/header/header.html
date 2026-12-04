@@ -1,37 +1,35 @@
-<div class="header">
-
-  <div class="header-brand">
-    <div class="seal" aria-hidden="true">$</div>
-    <div class="header-titles">
-      <h1>Banking Simulation</h1>
-      <span class="header-subtitle">Board of Governors &middot; Federal Reserve System</span>
-      <span class="header-tagline">It's been a simulation all along.</span>
-    </div>
+<header class="header">
+  <div>
+    <h1>Banking Simulation</h1>
+    <p class="subtitle">Board of Governors, Federal Reserve System</p>
+    <p class="tagline">It's been a simulation all along.</p>
   </div>
 
   <div class="controls">
-    <div class="control-group">
-      <label for="capitalRatio">Min Capital Ratio&nbsp;(%):</label>
+    <div class="control">
+      <label for="capitalRatio">Minimum capital ratio (%)</label>
       <input
         type="number"
         id="capitalRatio"
         min="0"
         max="100"
         step="1"
+        aria-describedby="capitalRatioNote"
         [value]="sim.minCapitalRatio()"
         [disabled]="sim.constraintLocked()"
         (change)="onCapitalRatioChange($event)"
         title="Minimum equity/assets ratio required before the bank can lend. Reserve requirements were eliminated March 2020; modern lending is constrained by Basel III capital ratios."
       />
-      @if (sim.constraintLocked()) {
-        <span class="locked-badge">LOCKED</span>
-      }
+      <span class="note" id="capitalRatioNote">
+        {{
+          sim.constraintLocked() ? 'Locked after the first action' : 'Set before the first action'
+        }}
+      </span>
     </div>
-    <div class="control-group iorb-group">
-      <span class="iorb-label">IORB</span>
-      <span class="iorb-value">{{ sim.fed().iorb }}%</span>
-      <span class="iorb-note">Fed policy floor</span>
+    <div class="control">
+      <span>Interest on reserves</span>
+      <strong>{{ sim.fed().iorb }}%</strong>
+      <span class="note">The Fed's policy floor</span>
     </div>
   </div>
-
-</div>
+</header>

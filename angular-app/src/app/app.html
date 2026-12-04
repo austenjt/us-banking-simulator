@@ -1,45 +1,15 @@
 <app-header />
 
-<div class="content">
-  <div class="column customers-column">
-    <app-openui-panel [layout]="layouts.customer1" />
-    <app-openui-panel [layout]="layouts.customer2" />
-  </div>
-
-  <div class="column bank-column">
-    <app-openui-panel [layout]="layouts.bank" />
-  </div>
-
-  <div class="right-section">
-    <div class="right-panels">
-      <div class="column dealer-column">
-        <app-openui-panel [layout]="layouts.dealer" />
-      </div>
-      <div class="column fed-column">
-        <app-openui-panel [layout]="layouts.fed" />
-      </div>
-      <div class="treasury-stack">
-        <div class="column treasury-column">
-          <app-openui-panel [layout]="layouts.treasury" />
-        </div>
-        <div class="column stats-column">
-          <app-openui-panel [layout]="layouts.moneySupply" />
-        </div>
-      </div>
-    </div>
-
-    <div class="log-panel">
-      <app-openui-panel [layout]="layouts.log" />
-    </div>
-  </div>
-</div>
+<main>
+  <app-openui-panel [layout]="dashboard" />
+</main>
 
 <footer>
   <p>
-    Inspired by Lyn Alden's book
+    Inspired by chapter 15 of Lyn Alden's book
     <a href="https://www.amazon.com/stores/author/B0CGM4XMPV/allbooks" target="_blank"
       >Broken Money</a
-    >, Chapter 15. Reserve requirements eliminated March 2020; lending now constrained by capital
+    >. Reserve requirements were eliminated in March 2020; lending is now constrained by capital
     ratios (Basel III).
   </p>
 </footer>

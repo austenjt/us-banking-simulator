@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { Header } from './components/header/header';
-import { layouts } from './openui/library';
+import { dashboard } from './openui/dashboard';
 import { OpenUiPanel } from './openui/openui-panel';
 
 @Component({
@@ -11,5 +11,5 @@ import { OpenUiPanel } from './openui/openui-panel';
   styleUrl: './app.css',
 })
 export class App {
-  protected readonly layouts = layouts;
+  protected readonly dashboard = dashboard;
 }

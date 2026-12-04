@@ -1,3 +1,3 @@
 :host {
-  --entity: #855d00;
+  --entity: var(--accent-dealer);
 }

@@ -39,6 +39,23 @@ describe('OpenUI panels', () => {
     expect(element.querySelector('.openui-errors')).toBeNull();
   });
 
+  it('lays out the whole dashboard from a single renderer', async () => {
+    const { element } = await render();
+
+    expect(element.querySelectorAll('openui-renderer').length).toBe(1);
+    const headings = Array.from(element.querySelectorAll('main h3'), (h) => h.textContent);
+    expect(headings).toEqual([
+      'Customer 1',
+      'Customer 2',
+      'Bank Branch',
+      'Primary Dealer',
+      'Federal Reserve',
+      'US Treasury',
+      'Money and Debt',
+      'Transaction Ledger',
+    ]);
+  });
+
   it('updates every affected panel when state changes', async () => {
     const { fixture, sim, panel } = await render();
 

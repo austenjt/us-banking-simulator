@@ -31,4 +31,25 @@ Version has the following issues I want to improve on next version:
 
 ## angular-app - March 2026
 
-TODO
+The current version, in [`angular-app/`](angular-app/). Refactored in December 2026:
+
+- Angular 22, with the simulation state held in signals
+- The dashboard is a hand-written [OpenUI](https://www.openui.com/) Lang layout
+  ([`dashboard.ts`](angular-app/src/app/openui/dashboard.ts)); no model or backend is involved
+- Shared balance sheet components that show how much each value changed
+- Responsive layout, from desktop to mobile
+
+To run it (Node.js `^22.22.3`, `^24.15.0` or `>=26`):
+
+```bash
+cd angular-app
+npm install
+npm start
+```
+
+Then open http://localhost:4200. Run the tests with `npm test`.
+
+Known issues:
+
+1. A customer's T-bill purchase can issue a new T-bill and then be denied for insufficient deposits
+2. The Federal Reserve starts with $70,000 of reserve liabilities and no matching assets

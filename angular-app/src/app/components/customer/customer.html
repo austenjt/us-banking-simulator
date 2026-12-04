@@ -2,14 +2,14 @@
 <p class="role">Banks at {{ bank() }}.</p>
 
 <ui-ledger-panel heading="Assets">
-  <ui-data-row label="Deposits" [value]="customer().deposits" />
-  <ui-data-row label="Cash" [value]="customer().cash" />
-  <ui-data-row [label]="'T-bills (' + customer().tBills + ')'" [value]="customer().tBills * 1000" />
-  <ui-data-row label="Properties" format="count" [value]="customer().properties" />
+  <ui-data-row [line]="'C' + customerId() + '.deposits'" label="Deposits" [value]="customer().deposits" />
+  <ui-data-row [line]="'C' + customerId() + '.cash'" label="Cash" [value]="customer().cash" />
+  <ui-data-row [line]="'C' + customerId() + '.tBills'" [label]="'T-bills (' + customer().tBills + ')'" [value]="customer().tBills * 1000" />
+  <ui-data-row [line]="'C' + customerId() + '.properties'" label="Properties" format="count" [value]="customer().properties" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities">
-  <ui-data-row label="Loans" [value]="customer().loanLiabilities" />
+  <ui-data-row [line]="'C' + customerId() + '.loans'" label="Loans" [value]="customer().loanLiabilities" />
 </ui-ledger-panel>
 
 <p class="payment">

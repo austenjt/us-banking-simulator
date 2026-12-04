@@ -5,6 +5,7 @@ import { EXPERIMENTS } from '../../simulation/experiments';
 import { ActionButton } from '../../ui/action-button';
 import { formatValue } from '../../ui/format';
 import { ChartSeries, LineChart } from '../../ui/line-chart';
+import { LineMarks } from '../../ui/line-marks';
 
 type Switch = 'fedBuysNewDebt' | 'jobLoss' | 'depositInsurance';
 type Behaviour = Exclude<keyof PolicySettings, Switch>;
@@ -59,6 +60,8 @@ export class Timeline {
 
   /** The sliders and charts can be put away to bring the balance sheets into view. */
   protected readonly chartsShown = signal(true);
+  private readonly marks = inject(LineMarks);
+  protected readonly chartsOnScreen = computed(() => this.chartsShown() || this.marks.timeShown());
 
   protected readonly experiment = computed(() =>
     EXPERIMENTS.find((e) => e.id === this.sim.experimentId()),

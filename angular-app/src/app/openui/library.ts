@@ -12,6 +12,7 @@ import {
   MoneySupplyPanel,
   TimePanel,
   TreasuryPanel,
+  WalkthroughPanel,
 } from './panels';
 
 const panel = (name: string, description: string, component: Type<unknown>) =>
@@ -41,6 +42,12 @@ const moneySupplyPanel = panel(
 const logPanel = panel('LogPanel', 'Ledger of every transaction.', LogPanel);
 const timePanel = panel('TimePanel', 'Time controls, experiments and debt charts.', TimePanel);
 
+const walkthroughPanel = panel(
+  'WalkthroughPanel',
+  'The guided walkthrough, docked at the bottom while it runs.',
+  WalkthroughPanel,
+);
+
 const entityPanels = [
   customerPanel.ref,
   businessPanel.ref,
@@ -60,11 +67,12 @@ const stack = defineComponent({
 
 const dashboardComponent = defineComponent({
   name: 'Dashboard',
-  description: 'The time panel, a grid of panels and the transaction ledger.',
+  description: 'The time panel, a grid of panels, the transaction ledger and the walkthrough.',
   props: z.object({
     timeline: timePanel.ref,
     panels: z.array(z.union([...entityPanels, stack.ref])),
     ledger: logPanel.ref,
+    guide: walkthroughPanel.ref,
   }),
   component: Dashboard,
 });
@@ -82,6 +90,7 @@ export const library = createLibrary({
     moneySupplyPanel,
     logPanel,
     timePanel,
+    walkthroughPanel,
   ],
   root: 'Dashboard',
 });

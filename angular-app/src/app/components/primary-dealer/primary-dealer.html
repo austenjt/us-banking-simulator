@@ -6,11 +6,11 @@
 </p>
 
 <ui-ledger-panel heading="Assets">
-  <ui-data-row
+  <ui-data-row line="dealer.tBills"
     [label]="'T-bills (' + sim.primaryDealer().tBills + ')'"
     [value]="sim.primaryDealer().tBills * 1000"
   />
-  <ui-data-row label="Deposits" [value]="sim.primaryDealer().deposits" />
+  <ui-data-row line="dealer.deposits" label="Deposits" [value]="sim.primaryDealer().deposits" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" aria-label="Treasury auction">

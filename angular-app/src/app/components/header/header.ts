@@ -1,5 +1,6 @@
 import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { SimulationService } from '../../services/simulation.service';
+import { WalkthroughService } from '../../services/walkthrough.service';
 
 @Component({
   selector: 'app-header',
@@ -10,6 +11,7 @@ import { SimulationService } from '../../services/simulation.service';
 })
 export class Header {
   protected sim = inject(SimulationService);
+  protected tour = inject(WalkthroughService);
 
   onCapitalRatioChange(event: Event): void {
     const value = parseFloat((event.target as HTMLInputElement).value);

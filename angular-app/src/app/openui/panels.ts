@@ -8,6 +8,7 @@ import { PrimaryDealer } from '../components/primary-dealer/primary-dealer';
 import { Timeline } from '../components/timeline/timeline';
 import { TransactionLog } from '../components/transaction-log/transaction-log';
 import { Treasury } from '../components/treasury/treasury';
+import { Walkthrough } from '../components/walkthrough/walkthrough';
 import { BankId } from '../models/simulation.models';
 
 /**
@@ -92,3 +93,11 @@ export class TimePanel extends OpenUiAdapter {}
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class LogPanel extends OpenUiAdapter {}
+
+@Component({
+  selector: 'app-openui-walkthrough-panel',
+  imports: [Walkthrough],
+  template: '<app-walkthrough />',
+  changeDetection: ChangeDetectionStrategy.Eager,
+})
+export class WalkthroughPanel extends OpenUiAdapter {}

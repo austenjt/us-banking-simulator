@@ -84,7 +84,12 @@ input:focus-visible {
   cursor: pointer;
 }
 
-.reset:hover {
+.reset:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.reset:hover:not(:disabled) {
   background: var(--gold-200);
   color: var(--accent-fed);
 }

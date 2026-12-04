@@ -1,0 +1,149 @@
+:host {
+  --entity: var(--accent-dealer);
+
+  display: flex;
+  flex-direction: column;
+  max-height: 55vh;
+  margin-top: var(--ui-space-3);
+  box-shadow: 0 -8px 20px rgb(23 37 31 / 18%);
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+:host:focus {
+  outline: none;
+}
+
+p {
+  margin: 0;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  padding-bottom: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-rule);
+}
+
+.progress {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+.buttons {
+  display: flex;
+  gap: var(--ui-space-2);
+}
+
+.buttons ui-action-button {
+  min-width: 84px;
+}
+
+.body {
+  overflow: auto;
+  padding-top: var(--ui-space-2);
+}
+
+.story {
+  margin-bottom: var(--ui-space-3);
+}
+
+.notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes > li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--ui-space-2);
+  margin-bottom: var(--ui-space-3);
+  break-inside: avoid;
+}
+
+.number {
+  grid-row: span 2;
+  align-self: start;
+  min-width: 1.6em;
+  border: 1px solid var(--entity);
+  border-radius: 0.8em;
+  background: var(--entity);
+  color: #fff;
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  text-align: center;
+}
+
+.same .number {
+  border-style: dashed;
+  background: var(--ui-surface);
+  color: var(--entity);
+}
+
+.notes ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1);
+  margin: var(--ui-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes button {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--ui-rule);
+  border-radius: 4px;
+  background: var(--ui-surface-sunken);
+  box-shadow: none;
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notes button:hover {
+  border-color: var(--entity);
+  box-shadow: none;
+  transform: none;
+}
+
+.notes button:focus-visible,
+.body:focus-visible {
+  outline: 3px solid var(--gold-500);
+  outline-offset: 1px;
+}
+
+strong {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+  :host {
+    max-height: 42vh;
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    align-items: start;
+    gap: var(--ui-space-4);
+  }
+
+  .notes {
+    columns: 2;
+    column-gap: var(--ui-space-4);
+  }
+}

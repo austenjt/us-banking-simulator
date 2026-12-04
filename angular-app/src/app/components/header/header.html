@@ -7,6 +7,13 @@
 
   <div class="controls">
     <div class="control">
+      <span>New here?</span>
+      <button type="button" class="reset" (click)="tour.active() ? tour.leave() : tour.start()">
+        {{ tour.active() ? 'Leave walkthrough' : 'Guided walkthrough' }}
+      </button>
+      <span class="note">Shows what changes, and why</span>
+    </div>
+    <div class="control">
       <label for="capitalRatio">Minimum leverage ratio (%)</label>
       <input
         type="number"
@@ -16,7 +23,7 @@
         step="1"
         aria-describedby="capitalRatioNote"
         [value]="sim.minCapitalRatio()"
-        [disabled]="sim.constraintLocked()"
+        [disabled]="sim.constraintLocked() || tour.active()"
         (change)="onCapitalRatioChange($event)"
         title="Minimum equity/assets each bank must keep when it lends or buys T-bills. Reserve requirements were eliminated in March 2020; lending is constrained by capital. 8% is the US Community Bank Leverage Ratio."
       />
@@ -33,7 +40,9 @@
     </div>
     <div class="control">
       <span>Start over</span>
-      <button type="button" class="reset" (click)="sim.reset()">Reset</button>
+      <button type="button" class="reset" [disabled]="tour.active()" (click)="sim.reset()">
+        Reset
+      </button>
       <span class="note">Restores opening balances</span>
     </div>
   </div>

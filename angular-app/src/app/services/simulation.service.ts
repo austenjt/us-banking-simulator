@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, WritableSignal, computed, signal } from '@angular/core';
 import {
   Account,
   BankId,
@@ -141,6 +141,10 @@ const openingTreasury = (): TreasuryState => ({
 const openingPrimaryDealer = (): PrimaryDealerState => ({ bank: 'B', tBills: 0, deposits: 40000 });
 
 export const bankName = (id: BankId): string => `Bank ${id}`;
+
+/** A whole number of dollars from `least`, spread over the next `range` dollars. */
+const randomAmount = (least: number, range: number): number =>
+  Math.floor(Math.random() * range) + least;
 
 const partyName = (party: TaxParty): string =>
   party === 'business' ? 'Business' : `Customer ${party}`;
@@ -309,6 +313,33 @@ export class SimulationService {
     this.pastFlows.set([]);
   }
 
+  /** Remembers the whole simulation. The function returned puts it back as it was. */
+  bookmark(): () => void {
+    this.pause();
+    const states = [
+      this.fed,
+      this.banks,
+      this.customers,
+      this.business,
+      this.treasury,
+      this.primaryDealer,
+      this.log,
+      this.minCapitalRatio,
+      this.constraintLocked,
+      this.month,
+      this.settings,
+      this.experimentId,
+      this.pastSnapshots,
+      this.pastFlows,
+    ] as WritableSignal<unknown>[];
+    // Every change replaces a signal's value, so keeping the values keeps the state.
+    const values = states.map((state) => state());
+    return () => {
+      this.stopTimer();
+      states.forEach((state, i) => state.set(values[i]));
+    };
+  }
+
   // ── Time passing ───────────────────────────────────────────────────────────
 
   updateSettings(change: Partial<PolicySettings>): void {
@@ -376,7 +407,8 @@ export class SimulationService {
     this.playing.set(false);
   }
 
-  private economy(): Economy {
+  /** Every balance sheet as it is now. */
+  economy(): Economy {
     return {
       fed: this.fed(),
       banks: this.banks(),
@@ -504,13 +536,12 @@ export class SimulationService {
   // ── Customer operations ────────────────────────────────────────────────────
 
   /** The business pays wages from its deposit. Money changes hands; none is created. */
-  depositPaycheck(customerId: number): void {
+  depositPaycheck(customerId: number, paycheck = randomAmount(1000, 2000)): void {
     this.lockConstraint();
     if (customerId === 1 && this.settings().jobLoss) {
       this.logTransaction(`Customer 1 is out of work, so there is no paycheck.`);
       return;
     }
-    const paycheck = Math.floor(Math.random() * 2000) + 1000;
     if (this.business().deposits < paycheck) {
       this.logTransaction(
         `Customer ${customerId} paycheck of $${paycheck} failed — the business has insufficient ` +
@@ -528,9 +559,8 @@ export class SimulationService {
     );
   }
 
-  shopAtBusiness(customerId: number): void {
+  shopAtBusiness(customerId: number, amount = randomAmount(500, 1000)): void {
     this.lockConstraint();
-    const amount = Math.floor(Math.random() * 1000) + 500;
     const economy = this.draft();
     const customer = customerOf(economy, customerId);
     if (customer.deposits < amount) {
@@ -547,9 +577,8 @@ export class SimulationService {
     );
   }
 
-  withdrawCash(customerId: number): void {
+  withdrawCash(customerId: number, amount = randomAmount(100, 500)): void {
     this.lockConstraint();
-    const amount = Math.floor(Math.random() * 500) + 100;
     const economy = this.draft();
     const customer = customerOf(economy, customerId);
     if (customer.deposits < amount) {
@@ -596,14 +625,13 @@ export class SimulationService {
    * origination; they only move later when the borrower spends at another bank.
    * Constraint: leverage ratio (equity / total assets), NOT reserves.
    */
-  requestPropertyLoan(customerId: number): void {
+  requestPropertyLoan(customerId: number, loanAmount = randomAmount(2000, 8000)): void {
     this.lockConstraint();
     const refusal = this.whyNotCreditworthy(customerId);
     if (refusal) {
       this.logTransaction(`Customer ${customerId} mortgage refused — ${refusal}.`);
       return;
     }
-    const loanAmount = Math.floor(Math.random() * 8000) + 2000;
     const economy = this.draft();
     const customer = customerOf(economy, customerId);
     const lender = bankName(customer.bank);

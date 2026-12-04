@@ -5,20 +5,20 @@
 </p>
 
 <ui-ledger-panel heading="Assets">
-  <ui-data-row
+  <ui-data-row line="fed.tBills"
     [label]="'T-bills (' + sim.fed().tBillAssets + ')'"
     [value]="sim.fed().tBillAssets * 1000"
   />
-  <ui-data-row label="Discount window loans" [value]="sim.fed().discountWindowLoans" />
-  <ui-data-row label="Deferred asset" [value]="sim.fed().deferredAsset" />
-  <ui-data-row label="Total assets" [value]="sim.fedTotalAssets()" [total]="true" />
+  <ui-data-row line="fed.windowLoans" label="Discount window loans" [value]="sim.fed().discountWindowLoans" />
+  <ui-data-row line="fed.deferredAsset" label="Deferred asset" [value]="sim.fed().deferredAsset" />
+  <ui-data-row line="fed.totalAssets" label="Total assets" [value]="sim.fedTotalAssets()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities">
-  <ui-data-row label="Reserve balances" [value]="sim.fedReserveBalances()" />
-  <ui-data-row label="Currency in circulation" [value]="sim.currencyInCirculation()" />
-  <ui-data-row label="Treasury General Account" [value]="sim.treasury().tga" />
-  <ui-data-row label="Total liabilities" [value]="sim.fedTotalLiabilities()" [total]="true" />
+  <ui-data-row line="fed.reserves" label="Reserve balances" [value]="sim.fedReserveBalances()" />
+  <ui-data-row line="fed.currency" label="Currency in circulation" [value]="sim.currencyInCirculation()" />
+  <ui-data-row line="fed.tga" label="Treasury General Account" [value]="sim.treasury().tga" />
+  <ui-data-row line="fed.totalLiabilities" label="Total liabilities" [value]="sim.fedTotalLiabilities()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Income, last 12 months">

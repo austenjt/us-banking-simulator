@@ -2,27 +2,27 @@
 <p class="role">Banks {{ depositors() }}. Lends by creating deposits, limited by its capital.</p>
 
 <ui-ledger-panel heading="Assets">
-  <ui-data-row label="Reserves at Fed" [value]="bank().reserveBalance" />
-  <ui-data-row label="Loans" [value]="bank().loanAssets" />
-  <ui-data-row [label]="'T-bills (' + bank().tBills + ')'" [value]="tBillValue()" />
-  <ui-data-row [label]="'Lent to ' + other()" [value]="bank().interbankLoans" />
-  <ui-data-row label="Foreclosed property" [value]="bank().foreclosedProperty" />
-  <ui-data-row label="Total assets" [value]="totalAssets()" [total]="true" />
+  <ui-data-row [line]="bankId() + '.reserves'" label="Reserves at Fed" [value]="bank().reserveBalance" />
+  <ui-data-row [line]="bankId() + '.loans'" label="Loans" [value]="bank().loanAssets" />
+  <ui-data-row [line]="bankId() + '.tBills'" [label]="'T-bills (' + bank().tBills + ')'" [value]="tBillValue()" />
+  <ui-data-row [line]="bankId() + '.interbankLoans'" [label]="'Lent to ' + other()" [value]="bank().interbankLoans" />
+  <ui-data-row [line]="bankId() + '.property'" label="Foreclosed property" [value]="bank().foreclosedProperty" />
+  <ui-data-row [line]="bankId() + '.totalAssets'" label="Total assets" [value]="totalAssets()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Liabilities and equity">
-  <ui-data-row label="Deposits" [value]="bank().depositLiabilities" />
-  <ui-data-row [label]="'Owed to ' + other()" [value]="bank().interbankDebt" />
-  <ui-data-row label="Discount window debt" [value]="bank().discountWindowDebt" />
-  <ui-data-row label="Equity (capital)" [value]="equity()" />
-  <ui-data-row label="Total" [value]="liabilitiesAndEquity()" [total]="true" />
+  <ui-data-row [line]="bankId() + '.deposits'" label="Deposits" [value]="bank().depositLiabilities" />
+  <ui-data-row [line]="bankId() + '.interbankDebt'" [label]="'Owed to ' + other()" [value]="bank().interbankDebt" />
+  <ui-data-row [line]="bankId() + '.windowDebt'" label="Discount window debt" [value]="bank().discountWindowDebt" />
+  <ui-data-row [line]="bankId() + '.equity'" label="Equity (capital)" [value]="equity()" />
+  <ui-data-row [line]="bankId() + '.total'" label="Total" [value]="liabilitiesAndEquity()" [total]="true" />
 </ui-ledger-panel>
 
 <ui-ledger-panel heading="Income">
   <ui-data-row label="Earned, last 12 months" [value]="year().income" />
   <ui-data-row label="Spent, last 12 months" [value]="year().spent" />
   <ui-data-row label="Loan losses, last 12 months" [value]="year().loanLosses" />
-  <ui-data-row label="Retained earnings" [value]="bank().undistributedIncome" />
+  <ui-data-row [line]="bankId() + '.retained'" label="Retained earnings" [value]="bank().undistributedIncome" />
 </ui-ledger-panel>
 
 <div class="actions stacked" role="group" [attr.aria-label]="name() + ' spending'">

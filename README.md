@@ -70,6 +70,11 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   destroy deposits
 - Each bank is limited by a leverage ratio (equity / total assets, minimum 8% by default). Bank A
   starts at 10.4% and Bank B at 9.4%
+- A guided walkthrough, started from the header: thirteen steps from lending and repayment through
+  payments, T-bills, central bank and interbank lending and a default, to ten years passing. Each
+  step shades and numbers the balance sheet lines it changed, outlines the ones worth noticing
+  because they did not, and says why. The controls are locked meanwhile, and leaving puts your own
+  run back. The story is in [`walkthrough-steps.ts`](angular-app/src/app/services/walkthrough-steps.ts)
 - A Reset button restores the opening balances
 - Shared balance sheet components that show how much each value changed
 - Responsive layout, from desktop to mobile

@@ -1,0 +1,45 @@
+@if (tour.step(); as step) {
+  <div class="bar">
+    <p class="progress">Guided walkthrough · step {{ step.index + 1 }} of {{ step.count }}</p>
+    <div class="buttons" role="group" aria-label="Walkthrough">
+      <ui-action-button label="Back" [disabled]="step.index === 0" (pressed)="tour.back()" />
+      <ui-action-button
+        [label]="step.index + 1 === step.count ? 'Finish' : 'Next'"
+        (pressed)="tour.next()"
+      />
+      <ui-action-button label="Leave" (pressed)="tour.leave()" />
+    </div>
+  </div>
+
+  <div class="body" #body tabindex="0" role="region" aria-label="What changed and why">
+    <div class="story" aria-live="polite">
+      <h3>{{ step.title }}</h3>
+      <p>{{ step.text }}</p>
+    </div>
+
+    <ol class="notes">
+      @for (note of step.notes; track note.number) {
+        <li [class.same]="note.same">
+          <span class="number" aria-hidden="true">{{ note.number }}</span>
+          <p>{{ note.why }}</p>
+          <ul>
+            @for (line of note.lines; track line.key) {
+              <li>
+                <button type="button" title="Show this line" (click)="show(line.key)">
+                  {{ line.name }}:
+                  <strong>
+                    @if (line.change) {
+                      {{ line.before }} → {{ line.after }}
+                    } @else {
+                      {{ line.after }}, unchanged
+                    }
+                  </strong>
+                </button>
+              </li>
+            }
+          </ul>
+        </li>
+      }
+    </ol>
+  </div>
+}

@@ -21,12 +21,12 @@ describe('OpenUI bank panel', () => {
 
   it('updates when simulation state changes', async () => {
     const { fixture, panel } = await render();
-    expect(panel()?.textContent).toContain('$50000.00');
+    expect(panel()?.textContent).toContain('$50,000');
 
     TestBed.inject(SimulationService).bankBorrowFromFed();
     await fixture.whenStable();
 
-    expect(panel()?.textContent).toContain('$51000.00');
+    expect(panel()?.textContent).toContain('$51,000');
   });
 
   it('runs an operation from a button inside the rendered panel', async () => {
@@ -36,6 +36,6 @@ describe('OpenUI bank panel', () => {
     await fixture.whenStable();
 
     expect(TestBed.inject(SimulationService).bank().discountWindowDebt).toBe(1000);
-    expect(panel()?.textContent).toContain('$51000.00');
+    expect(panel()?.textContent).toContain('$51,000');
   });
 });

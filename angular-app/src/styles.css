@@ -47,6 +47,23 @@
   --font-body:    'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-mono:    'Courier Prime', 'Courier New', Courier, monospace;
 
+  /* ── Shared UI tokens (app/ui components) ── */
+  --ui-font: 'Source Sans 3', 'Helvetica Neue', Arial, sans-serif;
+  --ui-text: #17251f;
+  --ui-text-muted: #55665e;
+  --ui-surface: #ffffff;
+  --ui-surface-sunken: #f1f5f3;
+  --ui-rule: #d5ded9;
+  --ui-gain: #1f6b4f;
+  --ui-loss: #a8321f;
+  --ui-text-sm: 0.857rem;
+  --ui-text-md: 1rem;
+  --ui-text-lg: 1.714rem;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 20px;
+
   /* ── Shape ── */
   --radius-sm: 2px;
   --radius-md: 4px;

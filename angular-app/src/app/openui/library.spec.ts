@@ -100,6 +100,26 @@ describe('OpenUI panels', () => {
     vi.restoreAllMocks();
   });
 
+  it('wires the business buttons', async () => {
+    const { sim, panel, press } = await render();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const business = panel('app-business');
+
+    await press(business, 'Deposit profit');
+    await press(business, 'Request loan');
+
+    expect(sim.business()).toMatchObject({ deposits: 58000, loanLiabilities: 6000 });
+    expect(business.textContent).toContain('6.90% a year');
+    expect(panel('app-bank-branch', 0).textContent).toContain('Business loans');
+
+    await press(business, 'Prepay $1,000');
+    await press(business, 'Default on loan');
+
+    expect(sim.business().loanLiabilities).toBe(0);
+    expect(business.textContent).toContain('no new loan for 84 months');
+    vi.restoreAllMocks();
+  });
+
   it('wires each bank card to its own bank', async () => {
     const { sim, panel, press } = await render();
     const [bankA, bankB] = [panel('app-bank-branch', 0), panel('app-bank-branch', 1)];

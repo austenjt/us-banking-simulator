@@ -60,7 +60,9 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   then pays, sparing deposits up to $250,000; without it, that bank's depositors take the loss
 - The opening balance sheets balance, and every opening dollar traces back to a debt: $80,000 of
   mortgages and $40,000 of T-bills, of which the Fed holds $30,000 against the banks' reserves
-- A business pays the customers' wages and earns the money back when they shop there
+- A business pays the customers' wages and earns the money back when they shop there. "Deposit
+  profit" has both customers buy from it. It can borrow from its bank at 3 points above the rate on
+  reserves, repaid over five years, prepay, or default and leave the bank the whole loss
 - Customers pay their mortgages (fixed at 6%) each month and can prepay: principal destroys money,
   and interest stays out of circulation until the bank spends it
 - Customers and the business pay taxes, and the Treasury spends on any of them
@@ -73,7 +75,7 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   10.4% and Bank B at 9.4%
 - The other rule weighs assets by risk, with the current US standardized weights: reserves and
   T-bills count as nothing, overnight loans to the other bank as 20%, mortgages as 50%, or 100% once
-  three payments behind, and foreclosed homes as 100%. A bank then needs total capital of 8% of the
+  three payments behind, business loans as 100% (150% once past due) and foreclosed homes as 100%. A bank then needs total capital of 8% of the
   weighted assets and a leverage ratio of 4%, and 2.5 points more total capital before it may pay
   income out. The "Capital weighted by risk" experiment shows how much further lending can go
 - A guided walkthrough, started from the header: thirteen steps from lending and repayment through

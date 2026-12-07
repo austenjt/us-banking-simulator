@@ -32,6 +32,7 @@ export function balanceLines(economy: Economy): Map<string, BalanceLine> {
     add(`C${c.id}.loans`, owner, 'Loans', c.loanLiabilities);
   }
   add('business.deposits', 'Business', 'Deposits', business.deposits);
+  add('business.loans', 'Business', 'Loans', business.loanLiabilities);
 
   for (const id of BANK_IDS) {
     const bank = bankOf(economy, id);
@@ -39,7 +40,8 @@ export function balanceLines(economy: Economy): Map<string, BalanceLine> {
     const other: BankId = id === 'A' ? 'B' : 'A';
     const equity = bankEquityOf(bank);
     add(`${id}.reserves`, owner, 'Reserves at Fed', bank.reserveBalance);
-    add(`${id}.loans`, owner, 'Loans', bank.loanAssets);
+    add(`${id}.loans`, owner, 'Mortgages', bank.loanAssets);
+    add(`${id}.businessLoans`, owner, 'Business loans', bank.businessLoans);
     add(`${id}.tBills`, owner, 'T-bills', bank.tBills * TBILL_VALUE);
     add(`${id}.interbankLoans`, owner, `Lent to Bank ${other}`, bank.interbankLoans);
     add(`${id}.property`, owner, 'Foreclosed property', bank.foreclosedProperty);
@@ -88,7 +90,7 @@ export function balanceLines(economy: Economy): Map<string, BalanceLine> {
   add('treasury.unsold', 'US Treasury', 'Unsold T-bills', treasury.tBillsInventory, 'count');
 
   const deposits = total(customers.map((c) => c.deposits)) + business.deposits + dealer.deposits;
-  const privateDebt = total(customers.map((c) => c.loanLiabilities));
+  const privateDebt = total(customers.map((c) => c.loanLiabilities)) + business.loanLiabilities;
   const lent = total(banks.map((b) => b.interbankLoans));
   add('money.cash', 'Time and Debt', 'Cash in circulation', cash);
   add('money.deposits', 'Time and Debt', 'Bank deposits', deposits);

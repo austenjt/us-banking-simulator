@@ -22,7 +22,8 @@ export type BankId = 'A' | 'B';
 export interface BankState {
   id: BankId;
   reserveBalance: number;       // Assets: account at the Fed
-  loanAssets: number;           // Assets: loans to customers, including any bought from the other bank
+  loanAssets: number;           // Assets: mortgages, including any bought from the other bank
+  businessLoans: number;        // Assets: loans to the business
   tBills: number;               // Assets: T-Bills held (count)
   interbankLoans: number;       // Assets: lent overnight to the other bank
   foreclosedProperty: number;   // Assets: homes taken from borrowers who defaulted
@@ -57,7 +58,12 @@ export interface CustomerState extends Account {
   barredMonths: number;         // months until a new mortgage after a foreclosure
 }
 
-export interface BusinessState extends Account {}
+export interface BusinessState extends Account {
+  loanLiabilities: number;      // owed to its bank
+  installment: number;          // principal due each month
+  monthsBehind: number;         // consecutive months with a loan payment missed
+  barredMonths: number;         // months until a new loan after a default
+}
 
 export interface TreasuryState {
   tBillsOutstanding: number;   // Liabilities: T-Bills sold and not yet redeemed (count)
@@ -131,7 +137,7 @@ export interface BankFlows {
 }
 
 /** Something that happened during a month and deserves its own line in the ledger. */
-export type EconomyEvent = DefaultEvent | FailureEvent;
+export type EconomyEvent = DefaultEvent | BusinessDefaultEvent | FailureEvent;
 
 export interface DefaultEvent {
   type: 'default';
@@ -140,6 +146,12 @@ export interface DefaultEvent {
   homeValue: number;  // what the owners of the loan got for it, as foreclosed property
   loss: number;       // the rest, which comes out of their equity
   losses: Record<BankId, number>; // each bank's part of that loss
+}
+
+export interface BusinessDefaultEvent {
+  type: 'businessDefault';
+  bank: BankId;       // the lender, which loses the whole loan
+  loan: number;
 }
 
 export interface FailureEvent {

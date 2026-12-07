@@ -76,7 +76,7 @@ describe('BankBranch', () => {
     await press('Repay $1,000', 'Overnight loans from Bank B');
     await press('Sell $5,000 of loans');
 
-    expect(amount('Loans')).toBe('$45,000');
+    expect(amount('Mortgages')).toBe('$45,000');
     expect(amount('Reserves at Fed')).toBe('$17,000');
   });
 

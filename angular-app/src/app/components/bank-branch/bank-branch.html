@@ -7,7 +7,12 @@
     label="Reserves at Fed"
     [value]="bank().reserveBalance"
   />
-  <ui-data-row [line]="bankId() + '.loans'" label="Loans" [value]="bank().loanAssets" />
+  <ui-data-row [line]="bankId() + '.loans'" label="Mortgages" [value]="bank().loanAssets" />
+  <ui-data-row
+    [line]="bankId() + '.businessLoans'"
+    label="Business loans"
+    [value]="bank().businessLoans"
+  />
   <ui-data-row
     [line]="bankId() + '.tBills'"
     [label]="'T-bills (' + bank().tBills + ')'"

@@ -1,3 +1,15 @@
 :host {
   --entity: var(--accent-business);
 }
+
+.payment {
+  margin: calc(-1 * var(--ui-space-3)) 0 var(--ui-space-3);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.trouble {
+  display: block;
+  color: var(--ui-loss);
+  font-weight: 600;
+}

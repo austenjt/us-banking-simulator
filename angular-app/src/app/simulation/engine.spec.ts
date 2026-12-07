@@ -12,8 +12,12 @@ import {
   bankOf,
   capitalRatiosOf,
   coverReserveShortfalls,
+  businessPaymentDue,
+  collectBusinessPayment,
   coverTreasuryShortfall,
   credit,
+  lendToBusiness,
+  writeOffBusinessLoan,
   depositorsOf,
   emptyFlows,
   foreclose,
@@ -50,6 +54,7 @@ const bank = (
   id,
   reserveBalance,
   loanAssets,
+  businessLoans: 0,
   tBills: 5,
   interbankLoans: 0,
   foreclosedProperty: 0,
@@ -78,7 +83,14 @@ const opening = (): Economy => ({
   fed: { tBillAssets: 30, discountWindowLoans: 0, deferredAsset: 0, iorb: 3.9 },
   banks: [bank('A', 12000, 50000, 60000, 7000), bank('B', 18000, 30000, 48000, 5000)],
   customers: [customer(1, 'A', 10000, 50000), customer(2, 'B', 8000, 30000)],
-  business: { bank: 'A', deposits: 50000 },
+  business: {
+    bank: 'A',
+    deposits: 50000,
+    loanLiabilities: 0,
+    installment: 0,
+    monthsBehind: 0,
+    barredMonths: 0,
+  },
   treasury: { tBillsOutstanding: 40, tBillsInventory: 0, tga: 0 },
   dealer: { bank: 'B', tBills: 0, deposits: 40000 },
 });
@@ -96,6 +108,7 @@ const expectBalanced = (economy: Economy, month: number) => {
     const equity =
       each.reserveBalance +
       each.loanAssets +
+      each.businessLoans +
       each.interbankLoans +
       each.tBills * 1000 +
       each.foreclosedProperty -
@@ -108,6 +121,9 @@ const expectBalanced = (economy: Economy, month: number) => {
 
     expect(each.depositLiabilities, `deposits, ${at}`).toBe(deposits);
     expect(each.loanAssets, `loans, ${at}`).toBe(sum((c) => loanHeldBy(c, each.id)));
+    expect(each.businessLoans, `business loans, ${at}`).toBe(
+      business.bank === each.id ? business.loanLiabilities : 0,
+    );
     expect(equity, `equity, ${at}`).toBe(each.paidInCapital + each.undistributedIncome);
   }
   expect([a.interbankLoans, b.interbankLoans], `overnight, month ${month}`).toEqual([
@@ -133,6 +149,8 @@ const expectBalanced = (economy: Economy, month: number) => {
       each.foreclosedProperty,
     ]),
     business.deposits,
+    business.loanLiabilities,
+    business.installment,
     dealer.deposits,
     treasury.tga,
     fed.deferredAsset,
@@ -692,6 +710,8 @@ describe('capital weighted by risk', () => {
       overnightLoans: 2000,
       mortgages: 0,
       pastDueMortgages: 0,
+      businessLoans: 0,
+      pastDueBusinessLoans: 0,
       property: 27000,
     });
   });
@@ -787,5 +807,87 @@ describe('capital weighted by risk', () => {
       expect(byLeverage.debt / byRisk.debt).toBeGreaterThan(0.6);
       expect(byLeverage.debt / byRisk.debt).toBeLessThan(0.72);
     });
+  });
+});
+
+describe('loans to the business', () => {
+  const borrowed = (amount = 12000) => {
+    const economy = opening();
+    lendToBusiness(economy, amount);
+    return economy;
+  };
+
+  it('creates a deposit with the loan, without moving reserves', () => {
+    const economy = borrowed();
+
+    expect(economy.business).toMatchObject({ deposits: 62000, loanLiabilities: 12000 });
+    expect(economy.banks[0]).toMatchObject({ businessLoans: 12000, reserveBalance: 12000 });
+    expectBalanced(economy, 0);
+  });
+
+  it('charges the policy rate and three points, and repays over five years', () => {
+    const { business } = borrowed();
+
+    // 6.9% of $12,000 for a month, and a sixtieth of the principal.
+    expect(businessPaymentDue(business, 3.9)).toEqual({ interest: 69, principal: 200, total: 269 });
+  });
+
+  it('collects the payment as months pass, as income of the lending bank', () => {
+    const { economy, flows } = stepMonth(borrowed(), settingsOf('recirculation'), leverage(8));
+
+    expect(economy.business.loanLiabilities).toBe(11800);
+    expect(flows.loanInterest).toBe(400 + 69);
+    expectBalanced(economy, 1);
+  });
+
+  it('is gone after five years', () => {
+    const { economy } = run(settingsOf('recirculation'), 60, borrowed(), true);
+
+    expect(economy.business).toMatchObject({ loanLiabilities: 0, installment: 0 });
+  });
+
+  it('is written off after six months without a payment, touching no deposit', () => {
+    let economy = borrowed();
+    const events = [];
+    for (let month = 1; month <= 6; month++) {
+      // Whatever the business has leaves again, so it has nothing to pay with.
+      fromTreasury(economy, economy.business, -economy.business.deposits);
+      const result = stepMonth(economy, settingsOf('recirculation'), leverage(8));
+      economy = result.economy;
+      events.push(...result.events);
+    }
+
+    expect(events[0]).toMatchObject({ type: 'businessDefault', bank: 'A' });
+    expect(economy.business).toMatchObject({ loanLiabilities: 0, monthsBehind: 0 });
+    expect(economy.business.barredMonths).toBe(84);
+  });
+
+  it('takes the whole loss from the lender’s equity', () => {
+    const economy = borrowed(5000);
+
+    const event = writeOffBusinessLoan(economy);
+
+    expect(event).toEqual({ type: 'businessDefault', bank: 'A', loan: 5000 });
+    expect(bankEquityOf(economy.banks[0])).toBe(2000);
+    expect(economy.business.deposits).toBe(55000);
+    expectBalanced(economy, 0);
+  });
+
+  it('counts in full against capital, and by half again once past due', () => {
+    const economy = borrowed(10000);
+    expect(riskWeightedAssetsOf(economy, 'A')).toBe(25000 + 10000);
+
+    economy.business.monthsBehind = 3;
+
+    expect(riskWeightedAssetsOf(economy, 'A')).toBe(25000 + 15000);
+  });
+
+  it('stops owing interest once repaid early', () => {
+    const economy = borrowed(3000);
+
+    collectBusinessPayment(economy, 0, 3000);
+
+    expect(economy.business).toMatchObject({ loanLiabilities: 0, installment: 0 });
+    expectBalanced(economy, 0);
   });
 });

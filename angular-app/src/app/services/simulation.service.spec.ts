@@ -56,6 +56,9 @@ describe('SimulationService', () => {
         accounts.filter((x) => x.bank === each.id).reduce((total, x) => total + x.deposits, 0),
       );
       expect(each.loanAssets).toBe(sum((c) => loanHeldBy(c, each.id)));
+      expect(each.businessLoans).toBe(
+        sim.business().bank === each.id ? sim.business().loanLiabilities : 0,
+      );
       // Bank equity is what the owners put in plus income kept, less losses.
       expect(sim.bankEquity(each.id)).toBe(each.paidInCapital + each.undistributedIncome);
     }
@@ -608,6 +611,74 @@ describe('SimulationService', () => {
     });
   });
 
+  describe('the business', () => {
+    it('deposits profit that its customers pay, creating no money', () => {
+      sim.depositProfit(1500);
+
+      expect(sim.business().deposits).toBe(51500);
+      expect(sim.customers().map((c) => c.deposits)).toEqual([9250, 7250]);
+      expect(sim.m1()).toBe(108000);
+      // Customer 2 banks at Bank B, so reserves follow that half.
+      expect(reserves()).toEqual([12750, 17250]);
+      expectConsistentBooks();
+    });
+
+    it('takes more from one customer when the other runs short', () => {
+      sim.customers.update(([a, b]) => [a, { ...b, deposits: 100 }]);
+      sim.banks.update(([a, b]) => [a, { ...b, depositLiabilities: b.depositLiabilities - 7900 }]);
+
+      sim.depositProfit(1500);
+
+      expect(sim.customers().map((c) => c.deposits)).toEqual([8600, 0]);
+    });
+
+    it('refuses a profit the customers cannot pay for', () => {
+      expectDenied(() => sim.depositProfit(18001), /cannot afford/);
+    });
+
+    it('borrows new money, which counts as private debt', () => {
+      sim.requestBusinessLoan();
+
+      expect(sim.business()).toMatchObject({ deposits: 56000, loanLiabilities: LOAN });
+      expect(bank('A').businessLoans).toBe(LOAN);
+      expect(sim.m1()).toBe(108000 + LOAN);
+      expect(sim.totalPrivateDebt()).toBe(80000 + LOAN);
+      expect(sim.businessPayment()).toEqual({ interest: 35, principal: 100, total: 135 });
+      expectConsistentBooks();
+    });
+
+    it('is refused a loan its bank has no capital for', () => {
+      expectDenied(() => sim.requestBusinessLoan(30000), /denied by Bank A.*leverage ratio/);
+    });
+
+    it('prepays, destroying debt and money together', () => {
+      sim.requestBusinessLoan();
+
+      sim.prepayBusinessLoan();
+
+      expect(sim.business().loanLiabilities).toBe(LOAN - 1000);
+      expect(sim.m1()).toBe(108000 + LOAN - 1000);
+      expectConsistentBooks();
+    });
+
+    it('defaults, leaving the loss with the bank and every deposit as it was', () => {
+      sim.requestBusinessLoan(5000);
+
+      sim.defaultOnBusinessLoan();
+
+      expect(sim.business()).toMatchObject({ deposits: 55000, loanLiabilities: 0 });
+      expect(sim.bankEquity('A')).toBe(2000);
+      expect(lastLog()).toMatch(/The business defaulted/);
+      expectDenied(() => sim.requestBusinessLoan(1000), /default bars/);
+      expectConsistentBooks();
+    });
+
+    it('has nothing to prepay or default on without a loan', () => {
+      expectDenied(() => sim.prepayBusinessLoan(), /no loan to pay/);
+      expectDenied(() => sim.defaultOnBusinessLoan(), /no loan to default on/);
+    });
+  });
+
   describe('taxes', () => {
     it('destroys the deposit and moves reserves to the TGA', () => {
       sim.payTax(1);
@@ -1078,6 +1149,10 @@ describe('SimulationService', () => {
         () => sim.payTax(1),
         () => sim.payTax('business'),
         () => sim.requestPropertyLoan(2),
+        () => sim.depositProfit(),
+        () => sim.requestBusinessLoan(),
+        () => sim.prepayBusinessLoan(),
+        () => random() < 0.05 && sim.defaultOnBusinessLoan(),
         ...(['A', 'B'] as const).flatMap((id) => [
           () => sim.bankBorrowFromFed(id),
           () => sim.bankRepayFed(id),

@@ -7,6 +7,8 @@ import type {
   BankFlows,
   BankId,
   BankState,
+  BusinessDefaultEvent,
+  BusinessState,
   CapitalRule,
   CustomerState,
   DefaultEvent,
@@ -22,6 +24,10 @@ import type {
 export const TBILL_VALUE = 1000;
 /** Fixed rate on mortgages, in percent a year. */
 export const MORTGAGE_RATE = 6;
+/** A business loan costs this far above the rate on reserves, and follows it. */
+export const BUSINESS_SPREAD = 3;
+/** A business loan is repaid in equal parts over this many months. */
+export const BUSINESS_TERM_MONTHS = 60;
 /**
  * What the Fed earns on its holdings, in percent a year. Most of the real Fed's securities pay a
  * fixed rate, so this does not follow the policy rate: raise the policy rate and the Fed loses money.
@@ -82,6 +88,15 @@ export function loanPaymentDue(
   return { interest, principal, total: interest + principal };
 }
 
+export function businessPaymentDue(
+  business: BusinessState,
+  iorb: number,
+): { interest: number; principal: number; total: number } {
+  const interest = monthly(business.loanLiabilities, iorb + BUSINESS_SPREAD);
+  const principal = Math.min(business.loanLiabilities, business.installment);
+  return { interest, principal, total: interest + principal };
+}
+
 const emptyBankFlows = (): BankFlows => ({ income: 0, spent: 0, loanLosses: 0 });
 
 export function emptyFlows(): MonthFlows {
@@ -139,6 +154,7 @@ export function bankAssetsOf(bank: BankState): number {
   return (
     Math.max(0, bank.reserveBalance) +
     bank.loanAssets +
+    bank.businessLoans +
     bank.interbankLoans +
     bank.tBills * TBILL_VALUE +
     bank.foreclosedProperty
@@ -176,6 +192,8 @@ export const RISK_WEIGHTS = {
   overnightLoans: 20,
   mortgages: 50,
   pastDueMortgages: 100,
+  businessLoans: 100,
+  pastDueBusinessLoans: 150,
   property: 100,
 } as const;
 export type AssetClass = keyof typeof RISK_WEIGHTS;
@@ -196,12 +214,16 @@ export function riskAssetsOf(
     economy.customers
       .filter((c) => c.monthsBehind >= PAST_DUE_MONTHS === pastDue)
       .reduce((sum, c) => sum + loanHeldBy(c, id), 0);
+  const { business } = economy;
+  const businessPastDue = business.monthsBehind >= PAST_DUE_MONTHS;
   const amounts: Record<AssetClass, number> = {
     reserves: Math.max(0, bank.reserveBalance),
     tBills: bank.tBills * TBILL_VALUE,
     overnightLoans: bank.interbankLoans,
     mortgages: mortgages(false),
     pastDueMortgages: mortgages(true),
+    businessLoans: businessPastDue ? 0 : bank.businessLoans,
+    pastDueBusinessLoans: businessPastDue ? bank.businessLoans : 0,
     property: bank.foreclosedProperty,
   };
   return (Object.keys(amounts) as AssetClass[]).map((asset) => ({
@@ -232,11 +254,16 @@ export function capitalRatiosOf(economy: Economy, id: BankId): CapitalRatios {
   };
 }
 
-/** The ratios a bank would have just after making a new mortgage of this amount. */
-export function ratiosAfterLending(economy: Economy, id: BankId, amount: number): CapitalRatios {
+/** The ratios a bank would have just after making a new loan of this amount and kind. */
+export function ratiosAfterLending(
+  economy: Economy,
+  id: BankId,
+  amount: number,
+  kind: 'mortgages' | 'businessLoans' = 'mortgages',
+): CapitalRatios {
   const bank = bankOf(economy, id);
   const equity = bankEquityOf(bank);
-  const added = (amount * RISK_WEIGHTS.mortgages) / 100;
+  const added = (amount * RISK_WEIGHTS[kind]) / 100;
   return {
     leverage: (equity / (bankAssetsOf(bank) + amount)) * 100,
     total: totalRatio(equity, riskWeightedAssetsOf(economy, id) + added),
@@ -493,6 +520,50 @@ export function foreclose(economy: Economy, customerId: number, homeValue: numbe
   return { type: 'default', customerId, loan, homeValue: value, loss: loan - value, losses };
 }
 
+// ── Loans to the business ────────────────────────────────────────────────────
+
+/** Like any bank loan, this one creates the deposit it lends. */
+export function lendToBusiness(economy: Economy, amount: number): void {
+  const { business } = economy;
+  business.loanLiabilities += amount;
+  business.installment += Math.ceil(amount / BUSINESS_TERM_MONTHS);
+  bankOf(economy, business.bank).businessLoans += amount;
+  credit(economy, business, amount);
+}
+
+/** A payment from the business's deposit. The interest is its bank's income. */
+export function collectBusinessPayment(
+  economy: Economy,
+  interest: number,
+  principal: number,
+): void {
+  const { business } = economy;
+  credit(economy, business, -(interest + principal));
+  bankOf(economy, business.bank).businessLoans -= principal;
+  business.loanLiabilities -= principal;
+  if (business.loanLiabilities === 0) {
+    business.installment = 0;
+    business.monthsBehind = 0;
+  }
+}
+
+/**
+ * The bank cancels the loan and takes the whole of it as a loss: this model gives the business
+ * nothing to seize. The business carries on, and no deposit changes.
+ */
+export function writeOffBusinessLoan(economy: Economy): BusinessDefaultEvent {
+  const { business } = economy;
+  const loan = business.loanLiabilities;
+  const bank = bankOf(economy, business.bank);
+  bank.businessLoans -= loan;
+  bank.undistributedIncome -= loan;
+  business.loanLiabilities = 0;
+  business.installment = 0;
+  business.monthsBehind = 0;
+  business.barredMonths = BARRED_MONTHS;
+  return { type: 'businessDefault', bank: business.bank, loan };
+}
+
 // ── Failure ──────────────────────────────────────────────────────────────────
 
 /** Splits an amount between depositors in proportion to what each has at stake. */
@@ -648,7 +719,8 @@ export function snapshotOf(economy: Economy, month: number, flows: MonthFlows): 
     money:
       depositorsOf(economy).reduce((sum, account) => sum + account.deposits, 0) +
       customers.reduce((sum, c) => sum + c.cash, 0),
-    privateDebt: customers.reduce((sum, c) => sum + c.loanLiabilities, 0),
+    privateDebt:
+      customers.reduce((sum, c) => sum + c.loanLiabilities, 0) + economy.business.loanLiabilities,
     governmentDebt: treasury.tBillsOutstanding * TBILL_VALUE,
     wages: flows.wages,
     missedPayments: flows.missedPayments,
@@ -705,6 +777,28 @@ export function stepMonth(
     pay(economy, customer, business, spending);
     flows.consumption += spending;
   });
+
+  // The business pays its own loan, if it has one.
+  if (business.barredMonths > 0) business.barredMonths -= 1;
+  const owed = businessPaymentDue(business, fed.iorb);
+  if (owed.total > 0) {
+    const interest = Math.min(business.deposits, owed.interest);
+    const principal = Math.min(business.deposits - interest, owed.principal);
+    collectBusinessPayment(economy, interest, principal);
+    loanInterest[business.bank] += interest;
+    flows.loanInterest += interest;
+    flows.principalRepaid += principal;
+    flows.missedPayments += owed.total - interest - principal;
+    const behind = interest + principal < owed.total;
+    business.monthsBehind = behind && business.loanLiabilities > 0 ? business.monthsBehind + 1 : 0;
+    if (business.monthsBehind >= MONTHS_TO_FORECLOSURE) {
+      const event = writeOffBusinessLoan(economy);
+      events.push(event);
+      flows.defaults += 1;
+      flows.loanLosses += event.loan;
+      flows.byBank[event.bank].loanLosses += event.loan;
+    }
+  }
 
   // 5. Interest between the banks and the Fed, and between the two banks, on the balances the
   // month opened with.

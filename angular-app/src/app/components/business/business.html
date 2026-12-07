@@ -1,12 +1,57 @@
 <h3>Business</h3>
-<p class="role">
-  Banks at {{ bank() }}. Pays both customers and sells to them. Paychecks and purchases move
-  deposits between accounts; no money is created. Between banks, reserves move too.
-</p>
+<p class="role">Banks at {{ bank() }}. Pays both customers and sells to them.</p>
 
 <ui-ledger-panel heading="Assets">
   <ui-data-row line="business.deposits" label="Deposits" [value]="sim.business().deposits" />
 </ui-ledger-panel>
+
+<ui-ledger-panel heading="Liabilities">
+  <ui-data-row line="business.loans" label="Loans" [value]="sim.business().loanLiabilities" />
+</ui-ledger-panel>
+
+<p class="payment">
+  @if (sim.business().loanLiabilities > 0) {
+    {{ sim.businessRate().toFixed(2) }}% a year, following the Fed. Due next month: {{ payment() }}.
+  } @else {
+    No loan to repay.
+  }
+  @if (sim.business().monthsBehind > 0) {
+    <span class="trouble">
+      Behind {{ sim.business().monthsBehind }} of {{ monthsToDefault }} months before default.
+    </span>
+  }
+  @if (sim.business().barredMonths > 0) {
+    <span class="trouble"
+      >Defaulted: no new loan for {{ sim.business().barredMonths }} months.</span
+    >
+  }
+</p>
+
+<div class="actions" role="group" aria-label="Everyday banking">
+  <span class="actions-heading">Everyday banking</span>
+  <ui-action-button
+    label="Deposit profit"
+    hint="Paid by the two customers for what they buy"
+    (pressed)="sim.depositProfit()"
+  />
+</div>
+
+<div class="actions" role="group" aria-label="Borrowing">
+  <span class="actions-heading">Borrowing</span>
+  <ui-action-button label="Request loan" (pressed)="sim.requestBusinessLoan()" />
+  <ui-action-button
+    label="Prepay $1,000"
+    hint="Pays off principal early. Monthly payments are taken as time passes."
+    [disabled]="sim.business().loanLiabilities === 0"
+    (pressed)="sim.prepayBusinessLoan()"
+  />
+  <ui-action-button
+    label="Default on loan"
+    hint="The bank writes off the whole loan"
+    [disabled]="sim.business().loanLiabilities === 0"
+    (pressed)="sim.defaultOnBusinessLoan()"
+  />
+</div>
 
 <div class="actions stacked" role="group" aria-label="Government">
   <span class="actions-heading">Government</span>

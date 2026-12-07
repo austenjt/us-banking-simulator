@@ -60,6 +60,8 @@ describe('WalkthroughService', () => {
     expect(difference('The government borrows', 'money.m1')).toBe(-1000);
     expect(difference('The government spends', 'money.m1')).toBe(1000);
     expect(difference('The Fed buys the T-bill', 'money.m1')).toBe(1000);
+    expect(difference('A business borrows too', 'money.m1')).toBe(5000);
+    expect(difference('A business borrows too', 'money.totalDebt')).toBe(5000);
     expect(difference('A borrower defaults', 'money.totalDebt')).toBe(-30000);
     expect(difference('A borrower defaults', 'B.equity')).toBe(-3000);
 
@@ -98,7 +100,7 @@ describe('WalkthroughService', () => {
     expect(marks.marks().get('A.reserves')!.change).toBe('');
     expect(tour.step()!.notes[0].lines[0]).toEqual({
       key: 'A.loans',
-      name: 'Bank A · Loans',
+      name: 'Bank A · Mortgages',
       before: '$50,000',
       after: '$55,000',
       change: '+$5,000',

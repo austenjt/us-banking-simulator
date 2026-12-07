@@ -27,8 +27,13 @@ import {
   INTERBANK_SPREAD,
   MORTGAGE_RATE,
   TBILL_VALUE,
+  BUSINESS_SPREAD,
   addFlows,
   bankAssetsOf,
+  businessPaymentDue,
+  collectBusinessPayment,
+  lendToBusiness,
+  writeOffBusinessLoan,
   bankEquityOf,
   bankOf,
   borrowAtWindow,
@@ -97,6 +102,7 @@ const openingBank = (
   id,
   reserveBalance,
   loanAssets,
+  businessLoans: 0,
   tBills: 5,
   interbankLoans: 0,
   foreclosedProperty: 0,
@@ -139,7 +145,14 @@ const openingCustomers = (): CustomerState[] => [
   openingCustomer(2, 'B', 8000, 30000),
 ];
 
-const openingBusiness = (): BusinessState => ({ bank: 'A', deposits: 50000 });
+const openingBusiness = (): BusinessState => ({
+  bank: 'A',
+  deposits: 50000,
+  loanLiabilities: 0,
+  installment: 0,
+  monthsBehind: 0,
+  barredMonths: 0,
+});
 
 const openingTreasury = (): TreasuryState => ({
   tBillsOutstanding: 40,
@@ -296,10 +309,14 @@ export class SimulationService {
   /** Total face value of T-Bills sold and not yet redeemed. */
   readonly nationalDebt = computed(() => this.treasury().tBillsOutstanding * TBILL_VALUE);
 
-  /** Total customer loan liabilities. */
-  readonly totalPrivateDebt = computed(() =>
-    this.customers().reduce((sum, c) => sum + c.loanLiabilities, 0),
+  /** Everything the customers and the business owe the banks. */
+  readonly totalPrivateDebt = computed(
+    () =>
+      this.customers().reduce((sum, c) => sum + c.loanLiabilities, 0) +
+      this.business().loanLiabilities,
   );
+
+  readonly businessRate = computed(() => this.fed().iorb + BUSINESS_SPREAD);
 
   /** One point for each month that has passed, ending with the balances as they are now. */
   readonly history = computed<Snapshot[]>(() => [...this.pastSnapshots(), this.currentSnapshot()]);
@@ -315,8 +332,12 @@ export class SimulationService {
    */
   readonly repaymentGap = computed(() => {
     const debt = this.totalPrivateDebt() + this.nationalDebt();
+    const owedByBusiness = this.business().loanLiabilities;
     const interest = Math.round(
-      (this.totalPrivateDebt() * MORTGAGE_RATE + this.nationalDebt() * this.fed().iorb) / 100,
+      ((this.totalPrivateDebt() - owedByBusiness) * MORTGAGE_RATE +
+        owedByBusiness * this.businessRate() +
+        this.nationalDebt() * this.fed().iorb) /
+        100,
     );
     const money = this.m1();
     return { debt, interest, needed: debt + interest, money, shortfall: debt + interest - money };
@@ -538,7 +559,7 @@ export class SimulationService {
         `total debt ${dollars(debt)} (${signed(debt - from.privateDebt - from.governmentDebt)}).`,
     ];
     if (flows.missedPayments > 0) {
-      parts.push(`Customers missed ${dollars(flows.missedPayments)} of loan payments.`);
+      parts.push(`Borrowers missed ${dollars(flows.missedPayments)} of loan payments.`);
     }
     if (flows.refusedLoans > 0) {
       parts.push(`The banks refused ${dollars(flows.refusedLoans)} of new loans.`);
@@ -728,9 +749,13 @@ export class SimulationService {
       this.logTransaction(`Customer ${customerId} has no loan to default on.`);
       return;
     }
-    const { homeValue, depositInsurance, fedBuysNewDebt } = this.settings();
-    const events: EconomyEvent[] = [foreclose(economy, customerId, homeValue)];
-    events.push(...resolveFailures(economy, depositInsurance, this.capitalRule()));
+    this.finishDefault(economy, foreclose(economy, customerId, this.settings().homeValue));
+  }
+
+  /** What follows a default: any bank it sinks is reopened, and the government pays for that. */
+  private finishDefault(economy: Economy, first: EconomyEvent): void {
+    const { depositInsurance, fedBuysNewDebt } = this.settings();
+    const events = [first, ...resolveFailures(economy, depositInsurance, this.capitalRule())];
     const { billsIssued } = coverTreasuryShortfall(economy, fedBuysNewDebt);
     const funding = this.settle(economy);
     events.forEach((event) => this.logEvent(event));
@@ -742,6 +767,14 @@ export class SimulationService {
   }
 
   private logEvent(event: EconomyEvent): void {
+    if (event.type === 'businessDefault') {
+      this.logTransaction(
+        `The business defaulted. ${bankName(event.bank)} cancelled the ${dollars(event.loan)} loan ` +
+          `and took all of it as a loss out of its equity. No deposit changed, so debt fell and ` +
+          `money did not.`,
+      );
+      return;
+    }
     if (event.type === 'default') {
       const lender = this.customers().find((c) => c.id === event.customerId)!.bank;
       const hit = BANK_IDS.filter((id) => event.losses[id] > 0);
@@ -856,6 +889,102 @@ export class SimulationService {
         `from ${bankName(customer.bank)} to the TGA. System reserves decreased.` +
         this.settle(economy),
     );
+  }
+
+  // ── Business operations ────────────────────────────────────────────────────
+
+  /**
+   * The business takes its profit from what the two customers buy, half from each where they can.
+   * Money changes hands; none is created.
+   */
+  depositProfit(amount = randomAmount(1000, 2000)): void {
+    this.lockConstraint();
+    const economy = this.draft();
+    const { business, customers } = economy;
+    if (customers.reduce((sum, c) => sum + c.deposits, 0) < amount) {
+      this.logTransaction(
+        `Business profit of $${amount} failed — the customers cannot afford to spend that much.`,
+      );
+      return;
+    }
+    const [first, second] = customers;
+    const half = Math.ceil(amount / 2);
+    const fromSecond = Math.min(second.deposits, amount - Math.min(first.deposits, half));
+    pay(economy, first, business, amount - fromSecond);
+    pay(economy, second, business, fromSecond);
+    this.logTransaction(
+      `Business deposited $${amount} of profit, paid by its customers for what they bought. ` +
+        `Deposits moved between accounts; no new money.${this.settle(economy)}`,
+    );
+  }
+
+  /** A loan to the business creates a deposit, as a mortgage does. */
+  requestBusinessLoan(amount = randomAmount(2000, 8000)): void {
+    this.lockConstraint();
+    const { bank, barredMonths, monthsBehind } = this.business();
+    const lender = bankName(bank);
+    const refusal =
+      barredMonths > 0
+        ? `a default bars a new one for ${barredMonths} more months`
+        : monthsBehind > 0
+          ? 'payments on the current loan are behind'
+          : null;
+    if (refusal) {
+      this.logTransaction(`Business loan refused — ${refusal}.`);
+      return;
+    }
+    const economy = this.draft();
+    const projected = ratiosAfterLending(economy, bank, amount, 'businessLoans');
+    const short = unmetRequirement(projected, this.capitalRule());
+    if (short) {
+      this.logTransaction(
+        `Business loan of $${amount} denied by ${lender} — ${RATIO_NAMES[short.measure]} too low ` +
+          `(projected ${percent(short.ratio)} < min ${short.least}%). It needs more equity.`,
+      );
+      return;
+    }
+    lendToBusiness(economy, amount);
+    this.setEconomy(economy);
+    const headline = this.headlineRatio(projected);
+    this.logTransaction(
+      `Business loan $${amount} at ${this.businessRate().toFixed(2)}%. ${lender} created $${amount} ` +
+        `NEW money (deposit). Reserves unchanged. ${headline[0].toUpperCase()}${headline.slice(1)}.`,
+    );
+  }
+
+  /** What the next monthly payment on the business's loan will be. */
+  businessPayment(): { interest: number; principal: number; total: number } {
+    return businessPaymentDue(this.business(), this.fed().iorb);
+  }
+
+  prepayBusinessLoan(): void {
+    this.lockConstraint();
+    const economy = this.draft();
+    const { business } = economy;
+    const amount = Math.min(PREPAYMENT, business.loanLiabilities);
+    if (amount === 0) {
+      this.logTransaction(`The business has no loan to pay.`);
+      return;
+    }
+    if (business.deposits < amount) {
+      this.logTransaction(`Business prepayment of $${amount} failed — insufficient deposits.`);
+      return;
+    }
+    collectBusinessPayment(economy, 0, amount);
+    this.logTransaction(
+      `Business prepaid $${amount} of principal. Debt and money were destroyed together.` +
+        this.settle(economy),
+    );
+  }
+
+  defaultOnBusinessLoan(): void {
+    this.lockConstraint();
+    const economy = this.draft();
+    if (economy.business.loanLiabilities === 0) {
+      this.logTransaction(`The business has no loan to default on.`);
+      return;
+    }
+    this.finishDefault(economy, writeOffBusinessLoan(economy));
   }
 
   // ── Bank operations ────────────────────────────────────────────────────────

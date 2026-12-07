@@ -88,6 +88,8 @@ export class BankBranch {
       row('Overnight loans', 'overnightLoans'),
       row('Mortgages', 'mortgages'),
       row('Mortgages past due', 'pastDueMortgages'),
+      row('Business loans', 'businessLoans'),
+      row('Business loans past due', 'pastDueBusinessLoans'),
       row('Foreclosed property', 'property'),
     ];
   });

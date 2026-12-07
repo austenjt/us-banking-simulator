@@ -34,7 +34,9 @@ export const TOUR: readonly TourStep[] = [
       {
         lines: ['money.totalDebt'],
         same: true,
-        why: 'Total debt is what customers owe on loans plus what the government owes on T-bills.',
+        why:
+          'Total debt is what customers and the business owe on loans, plus what the government ' +
+          'owes on T-bills.',
       },
     ],
   },
@@ -287,6 +289,29 @@ export const TOUR: readonly TourStep[] = [
         lines: ['money.m1', 'money.totalDebt'],
         same: true,
         why: 'No one outside the banks got money. The debt totals here leave out what banks owe.',
+      },
+    ],
+  },
+  {
+    title: 'A business borrows too',
+    text: 'Bank A lends the business $5,000.',
+    act: (sim) => sim.requestBusinessLoan(5000),
+    notes: [
+      { lines: ['A.businessLoans'], why: 'A new asset of Bank A, like a mortgage.' },
+      {
+        lines: ['A.deposits', 'business.deposits'],
+        why: 'Bank A pays it out by adding to the business’s deposit. This is new money.',
+      },
+      { lines: ['business.loans'], why: 'The business owes it, with interest, over five years.' },
+      { lines: ['A.totalAssets', 'A.total'], why: 'Both sides of Bank A’s balance sheet grew.' },
+      { lines: ['money.deposits', 'money.m1'], why: 'More money.' },
+      { lines: ['money.privateDebt', 'money.totalDebt'], why: 'And just as much more debt.' },
+      {
+        lines: ['A.reserves', 'A.equity'],
+        same: true,
+        why:
+          'No reserves were lent. When capital is weighted by risk, a business loan counts in ' +
+          'full, twice as much as a mortgage.',
       },
     ],
   },

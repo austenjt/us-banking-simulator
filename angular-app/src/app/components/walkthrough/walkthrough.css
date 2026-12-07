@@ -5,6 +5,8 @@
   flex-direction: column;
   max-height: 55vh;
   margin-top: var(--ui-space-3);
+  /* Off-white, so that it reads as laid over the white cards. */
+  background: #faf5e6;
   box-shadow: 0 -8px 20px rgb(23 37 31 / 18%);
 }
 
@@ -103,7 +105,7 @@ p {
   padding: 1px 6px;
   border: 1px solid var(--ui-rule);
   border-radius: 4px;
-  background: var(--ui-surface-sunken);
+  background: var(--ui-surface);
   box-shadow: none;
   color: var(--ui-text);
   font-family: var(--ui-font);

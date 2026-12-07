@@ -3,7 +3,9 @@ import { PolicySettings } from '../../models/simulation.models';
 import { MAX_MONTHS, SimulationService, simDate } from '../../services/simulation.service';
 import { EXPERIMENTS } from '../../simulation/experiments';
 import { ActionButton } from '../../ui/action-button';
+import { DataRow } from '../../ui/data-row';
 import { formatValue } from '../../ui/format';
+import { LedgerPanel } from '../../ui/ledger-panel';
 import { ChartSeries, LineChart } from '../../ui/line-chart';
 import { LineMarks } from '../../ui/line-marks';
 
@@ -41,10 +43,10 @@ const SWITCHES: { key: Switch; label: string }[] = [
   { key: 'depositInsurance', label: 'Deposits are insured (FDIC)' },
 ];
 
-/** Time controls, experiments and the story of money against debt. */
+/** Time controls, experiments, and money against debt: the totals now and over time. */
 @Component({
   selector: 'app-timeline',
-  imports: [ActionButton, LineChart],
+  imports: [ActionButton, DataRow, LedgerPanel, LineChart],
   templateUrl: './timeline.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../ui/panel.css', './timeline.css'],
@@ -58,25 +60,23 @@ export class Timeline {
   protected readonly maxMonths = MAX_MONTHS;
   protected readonly dateOf = simDate;
 
-  /** The sliders and charts can be put away to bring the balance sheets into view. */
+  /** The sliders and charts can be put away, leaving the totals. */
   protected readonly chartsShown = signal(true);
-  private readonly marks = inject(LineMarks);
-  protected readonly chartsOnScreen = computed(() => this.chartsShown() || this.marks.timeShown());
+  protected readonly marks = inject(LineMarks);
+  /** A walkthrough keeps them out of the way unless its step is about time. */
+  protected readonly chartsOnScreen = computed(() =>
+    this.marks.touring() ? this.marks.timeShown() : this.chartsShown(),
+  );
 
   protected readonly experiment = computed(() =>
     EXPERIMENTS.find((e) => e.id === this.sim.experimentId()),
   );
 
-  protected readonly gap = computed(() => {
-    const gap = this.sim.repaymentGap();
-    return {
-      needed: formatValue(gap.needed, 'money'),
-      parts: `${formatValue(gap.debt, 'money')} debt + ${formatValue(gap.interest, 'money')} interest`,
-      money: formatValue(gap.money, 'money'),
-      short: gap.shortfall > 0,
-      difference: formatValue(Math.abs(gap.shortfall), 'money'),
-    };
-  });
+  protected readonly gap = computed(() => this.sim.repaymentGap());
+
+  protected readonly lentOvernight = computed(() =>
+    this.sim.banks().reduce((sum, bank) => sum + bank.interbankLoans, 0),
+  );
 
   protected readonly months = computed(() => this.sim.history().map((s) => s.month));
 

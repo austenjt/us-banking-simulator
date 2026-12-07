@@ -68,7 +68,8 @@ describe('Guided walkthrough on the dashboard', () => {
     expect(dock().hidden).toBe(false);
     expect(dock().textContent).toContain(`step 1 of ${TOUR.length}`);
     expect(element.querySelector('fieldset')!.disabled).toBe(true);
-    expect(element.querySelector<HTMLElement>('.timeline')!.hidden).toBe(true);
+    expect(element.querySelector('app-timeline ui-line-chart')).toBeNull();
+    expect(element.querySelector('app-timeline [data-line="money.totalDebt"]')).toBeTruthy();
     expect(element.querySelector<HTMLInputElement>('#capitalRatio')!.disabled).toBe(true);
   });
 
@@ -103,7 +104,6 @@ describe('Guided walkthrough on the dashboard', () => {
     for (let i = 1; i < TOUR.length; i++) tour.next();
     await fixture.whenStable();
 
-    expect(element.querySelector<HTMLElement>('.timeline')!.hidden).toBe(false);
     expect(element.querySelector('app-timeline ui-line-chart')).toBeTruthy();
     expect(element.querySelector('app-walkthrough')!.textContent).toContain('Finish');
   });

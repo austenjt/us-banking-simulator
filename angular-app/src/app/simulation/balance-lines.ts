@@ -90,15 +90,15 @@ export function balanceLines(economy: Economy): Map<string, BalanceLine> {
   const deposits = total(customers.map((c) => c.deposits)) + business.deposits + dealer.deposits;
   const privateDebt = total(customers.map((c) => c.loanLiabilities));
   const lent = total(banks.map((b) => b.interbankLoans));
-  add('money.cash', 'Money and Debt', 'Cash in circulation', cash);
-  add('money.deposits', 'Money and Debt', 'Bank deposits', deposits);
-  add('money.m1', 'Money and Debt', 'M1', cash + deposits);
-  add('money.reserves', 'Money and Debt', 'Reserves at the Fed', reserves);
-  add('money.interbank', 'Money and Debt', 'Lent between banks overnight', lent);
-  add('money.m0', 'Money and Debt', 'Monetary base (M0)', reserves + cash);
-  add('money.nationalDebt', 'Money and Debt', 'National debt', nationalDebt);
-  add('money.privateDebt', 'Money and Debt', 'Private debt', privateDebt);
-  add('money.totalDebt', 'Money and Debt', 'Total debt', nationalDebt + privateDebt);
+  add('money.cash', 'Time and Debt', 'Cash in circulation', cash);
+  add('money.deposits', 'Time and Debt', 'Bank deposits', deposits);
+  add('money.m1', 'Time and Debt', 'M1', cash + deposits);
+  add('money.reserves', 'Time and Debt', 'Reserves at the Fed', reserves);
+  add('money.interbank', 'Time and Debt', 'Lent between banks overnight', lent);
+  add('money.m0', 'Time and Debt', 'Monetary base (M0)', reserves + cash);
+  add('money.nationalDebt', 'Time and Debt', 'National debt', nationalDebt);
+  add('money.privateDebt', 'Time and Debt', 'Private debt', privateDebt);
+  add('money.totalDebt', 'Time and Debt', 'Total debt', nationalDebt + privateDebt);
 
   return lines;
 }

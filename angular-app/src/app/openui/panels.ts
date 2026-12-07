@@ -3,7 +3,6 @@ import { BankBranch } from '../components/bank-branch/bank-branch';
 import { Business } from '../components/business/business';
 import { Customer } from '../components/customer/customer';
 import { FederalReserve } from '../components/federal-reserve/federal-reserve';
-import { MoneySupply } from '../components/money-supply/money-supply';
 import { PrimaryDealer } from '../components/primary-dealer/primary-dealer';
 import { Timeline } from '../components/timeline/timeline';
 import { TransactionLog } from '../components/transaction-log/transaction-log';
@@ -69,14 +68,6 @@ export class FedPanel extends OpenUiAdapter {}
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class TreasuryPanel extends OpenUiAdapter {}
-
-@Component({
-  selector: 'app-openui-money-supply-panel',
-  imports: [MoneySupply],
-  template: '<app-money-supply />',
-  changeDetection: ChangeDetectionStrategy.Eager,
-})
-export class MoneySupplyPanel extends OpenUiAdapter {}
 
 @Component({
   selector: 'app-openui-time-panel',

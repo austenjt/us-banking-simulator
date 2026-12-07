@@ -45,8 +45,8 @@ export class Walkthrough {
       if (body) body.scrollTop = 0;
       if (!this.open) this.host.nativeElement.focus({ preventScroll: true });
       this.open = true;
-      // The step about time is best seen from the top, where the charts are.
-      if (this.marks.timeShown()) this.document.documentElement.scrollTop = 0;
+      // The step about time is best seen with its charts, so start at the head of that panel.
+      if (this.marks.timeShown()) this.showTimePanel();
       else this.frame(step.notes.find((note) => !note.same)?.lines[0].key);
     });
   }
@@ -62,6 +62,14 @@ export class Walkthrough {
     const visible =
       box.top >= 0 && box.bottom <= floor && box.left >= 0 && box.right <= view.innerWidth;
     if (!visible) row.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+  }
+
+  private showTimePanel(): void {
+    const view = this.document.defaultView;
+    const panel = this.document.querySelector('app-timeline');
+    if (!view || !panel) return;
+    const top = panel.getBoundingClientRect().top + view.scrollY;
+    this.document.documentElement.scrollTop = Math.max(0, top - 12);
   }
 
   /** Scrolls to where most of a step's rows show above this dock, changed ones first. */

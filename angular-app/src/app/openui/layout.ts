@@ -4,7 +4,7 @@ import { LineMarks } from '../ui/line-marks';
 import { OpenUiAdapter } from './panels';
 
 /**
- * The time panel above a grid of panels, with the transaction ledger kept in view underneath.
+ * A grid of panels, then the time panel, with the transaction ledger kept in view underneath.
  * During a walkthrough its dock takes that place and the controls above are locked.
  */
 @Component({
@@ -12,16 +12,16 @@ import { OpenUiAdapter } from './panels';
   imports: [RenderNode],
   template: `
     <fieldset [disabled]="marks.touring()">
-      <div class="timeline" [hidden]="marks.touring() && !marks.timeShown()">
+      <div class="grid">
         <openui-render-node
-          [value]="props?.timeline"
+          [value]="props?.panels"
           [library]="context.library"
           [context]="context"
         />
       </div>
-      <div class="grid">
+      <div class="timeline">
         <openui-render-node
-          [value]="props?.panels"
+          [value]="props?.timeline"
           [library]="context.library"
           [context]="context"
         />
@@ -78,10 +78,7 @@ import { OpenUiAdapter } from './panels';
       width: min(100%, 100cqw);
     }
 
-    .timeline {
-      margin-bottom: var(--ui-space-3);
-    }
-
+    .timeline,
     .ledger {
       margin-top: var(--ui-space-3);
     }
@@ -108,8 +105,8 @@ import { OpenUiAdapter } from './panels';
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class Dashboard extends OpenUiAdapter<{
-  timeline: unknown;
   panels: unknown;
+  timeline: unknown;
   ledger: unknown;
   guide: unknown;
 }> {

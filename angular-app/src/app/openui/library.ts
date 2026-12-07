@@ -9,7 +9,6 @@ import {
   DealerPanel,
   FedPanel,
   LogPanel,
-  MoneySupplyPanel,
   TimePanel,
   TreasuryPanel,
   WalkthroughPanel,
@@ -34,13 +33,12 @@ const bankPanel = defineComponent({
 const dealerPanel = panel('DealerPanel', 'Holdings and trades of the primary dealer.', DealerPanel);
 const fedPanel = panel('FedPanel', 'Balance sheet and policy rate of the Fed.', FedPanel);
 const treasuryPanel = panel('TreasuryPanel', 'The US Treasury and its operations.', TreasuryPanel);
-const moneySupplyPanel = panel(
-  'MoneySupplyPanel',
-  'Money, reserve and debt totals.',
-  MoneySupplyPanel,
-);
 const logPanel = panel('LogPanel', 'Ledger of every transaction.', LogPanel);
-const timePanel = panel('TimePanel', 'Time controls, experiments and debt charts.', TimePanel);
+const timePanel = panel(
+  'TimePanel',
+  'Time controls, experiments, money and debt totals and charts.',
+  TimePanel,
+);
 
 const walkthroughPanel = panel(
   'WalkthroughPanel',
@@ -55,7 +53,6 @@ const entityPanels = [
   dealerPanel.ref,
   fedPanel.ref,
   treasuryPanel.ref,
-  moneySupplyPanel.ref,
 ] as const;
 
 const stack = defineComponent({
@@ -67,10 +64,10 @@ const stack = defineComponent({
 
 const dashboardComponent = defineComponent({
   name: 'Dashboard',
-  description: 'The time panel, a grid of panels, the transaction ledger and the walkthrough.',
+  description: 'A grid of panels, the time panel, the transaction ledger and the walkthrough.',
   props: z.object({
-    timeline: timePanel.ref,
     panels: z.array(z.union([...entityPanels, stack.ref])),
+    timeline: timePanel.ref,
     ledger: logPanel.ref,
     guide: walkthroughPanel.ref,
   }),
@@ -87,7 +84,6 @@ export const library = createLibrary({
     dealerPanel,
     fedPanel,
     treasuryPanel,
-    moneySupplyPanel,
     logPanel,
     timePanel,
     walkthroughPanel,

@@ -16,7 +16,7 @@ export interface TourStep {
   act?: (sim: SimulationService) => void;
   notes: TourNote[];
   fresh?: boolean; // starts again from the opening balances
-  showsTime?: boolean; // keeps the time panel and its charts on screen
+  showsTime?: boolean; // shows the charts of the time panel
   summary?: boolean; // too much moves to explain, so only the headline lines are noted
 }
 
@@ -325,7 +325,7 @@ export const TOUR: readonly TourStep[] = [
     text:
       'Starting again from the opening balances, ten years pass in the typical economy: new ' +
       'borrowing runs ahead of repayment, the government runs a deficit and the banks keep some ' +
-      'of their income. The charts at the top show the path.',
+      'of their income. The charts in the Time and Debt panel show the path.',
     fresh: true,
     showsTime: true,
     summary: true,

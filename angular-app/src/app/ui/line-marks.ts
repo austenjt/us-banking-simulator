@@ -14,7 +14,7 @@ export interface LineMark {
 @Injectable({ providedIn: 'root' })
 export class LineMarks {
   readonly touring = signal(false);
-  /** The time panel is out of the way unless a note is about time. */
+  /** The time panel keeps its charts out of the way unless a step is about time. */
   readonly timeShown = signal(false);
   readonly marks = signal<ReadonlyMap<string, LineMark>>(new Map());
   /** The line the reader asked to be shown. */

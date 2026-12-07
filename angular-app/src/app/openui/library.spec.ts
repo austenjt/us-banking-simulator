@@ -33,7 +33,6 @@ describe('OpenUI panels', () => {
       'app-primary-dealer',
       'app-federal-reserve',
       'app-treasury',
-      'app-money-supply',
       'app-transaction-log',
     ]) {
       expect(panel(selector), selector).toBeTruthy();
@@ -47,16 +46,15 @@ describe('OpenUI panels', () => {
     expect(element.querySelectorAll('openui-renderer').length).toBe(1);
     const headings = Array.from(element.querySelectorAll('main h3'), (h) => h.textContent);
     expect(headings).toEqual([
-      'Time and Debt',
       'Customer 1',
+      'Customer 2',
       'Business',
       'Bank A',
       'Bank B',
-      'Customer 2',
       'Primary Dealer',
       'Federal Reserve',
       'US Treasury',
-      'Money and Debt',
+      'Time and Debt',
       'Transaction Ledger',
     ]);
   });
@@ -179,10 +177,24 @@ describe('OpenUI panels', () => {
     expect(time.querySelector('ui-line-chart')).toBeNull();
     expect(time.querySelector('input[type="range"]')).toBeNull();
     expect(time.querySelector('.gap')).toBeTruthy();
+    expect(time.querySelectorAll('.totals ui-ledger-panel').length).toBe(4);
 
     await press(time, 'Show charts');
 
     expect(time.querySelectorAll('ui-line-chart').length).toBe(2);
+  });
+
+  it('shows each money and debt total once, with what repaying all debt would take', async () => {
+    const { element, panel } = await render();
+    const labels = Array.from(element.querySelectorAll('main .label'), (l) => l.textContent);
+
+    for (const label of ['M1', 'Total debt', 'Monetary base (M0)']) {
+      expect(labels.filter((l) => l === label).length, label).toBe(1);
+    }
+    const gap = panel('app-timeline').querySelector('.gap')!;
+    expect(gap.textContent).toContain('$6,360');
+    expect(gap.textContent).toContain('$126,360');
+    expect(gap.textContent).toContain('M1 is short by$18,360');
   });
 
   it('reads a chart with the arrow keys', async () => {

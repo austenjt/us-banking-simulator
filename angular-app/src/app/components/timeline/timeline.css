@@ -57,31 +57,18 @@ input:focus-visible {
   background: var(--ui-surface-sunken);
 }
 
-.gap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-3) var(--ui-space-4);
-  margin: 0 0 var(--ui-space-3);
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: start;
+  column-gap: var(--ui-space-4);
+  margin-top: var(--ui-space-3);
 }
 
-.gap > div {
-  flex: 1 1 200px;
-}
-
-dt,
 .note {
+  margin: var(--ui-space-1) 0 0;
   color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
-}
-
-dd {
-  margin: 0;
-}
-
-dd:not(.note) {
-  font-size: var(--ui-text-lg);
-  font-weight: 700;
-  line-height: 1.2;
 }
 
 .story {

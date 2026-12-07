@@ -1,6 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { PolicySettings } from '../../models/simulation.models';
-import { MAX_MONTHS, SimulationService, simDate } from '../../services/simulation.service';
+import {
+  MAX_MONTHS,
+  PLAY_INTERVALS_MS,
+  SimulationService,
+  simDate,
+} from '../../services/simulation.service';
 import { EXPERIMENTS } from '../../simulation/experiments';
 import { ActionButton } from '../../ui/action-button';
 import { DataRow } from '../../ui/data-row';
@@ -59,6 +64,14 @@ export class Timeline {
   protected readonly switches = SWITCHES;
   protected readonly maxMonths = MAX_MONTHS;
   protected readonly dateOf = simDate;
+  protected readonly fastest = PLAY_INTERVALS_MS.length - 1;
+
+  /** Where the speed slider stands. */
+  protected readonly speed = computed(() => PLAY_INTERVALS_MS.indexOf(this.sim.playInterval()));
+  protected readonly speedText = computed(() => {
+    const months = 1000 / this.sim.playInterval();
+    return `${months} ${months === 1 ? 'month' : 'months'} a second`;
+  });
 
   /** The sliders and charts can be put away, leaving the totals. */
   protected readonly chartsShown = signal(true);
@@ -118,6 +131,10 @@ export class Timeline {
 
   protected toggle(key: Switch, event: Event): void {
     this.sim.updateSettings({ [key]: (event.target as HTMLInputElement).checked });
+  }
+
+  protected setSpeed(event: Event): void {
+    this.sim.setPlayInterval(PLAY_INTERVALS_MS[Number((event.target as HTMLInputElement).value)]);
   }
 
   protected choose(event: Event): void {

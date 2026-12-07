@@ -31,6 +31,21 @@
     />
   </div>
 
+  <label class="speed">
+    <span>Speed</span>
+    <input
+      type="range"
+      name="speed"
+      min="0"
+      step="1"
+      [max]="fastest"
+      [value]="speed()"
+      [attr.aria-valuetext]="speedText()"
+      (input)="setSpeed($event)"
+    />
+    <output>{{ speedText() }}</output>
+  </label>
+
   <label class="experiment">
     <span>Experiment</span>
     <select (change)="choose($event)">

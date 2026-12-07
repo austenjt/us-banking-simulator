@@ -78,8 +78,10 @@ const RESERVE_LOAN = 1000;
 export const LOAN_SALE = 5000;
 /** Fifty years: far enough to see every trend, short enough to stay readable. */
 export const MAX_MONTHS = 600;
-/** Time between months while the simulation is playing. */
+/** Time between months while the simulation is playing, unless another speed is chosen. */
 export const PLAY_INTERVAL_MS = 400;
+/** The speeds on offer, slowest first, as the time between months. */
+export const PLAY_INTERVALS_MS = [2000, 1000, PLAY_INTERVAL_MS, 200, 100, 50];
 
 // ── Opening balance sheets ───────────────────────────────────────────────────
 // Every opening dollar traces back to a debt. The banks' $120,000 of assets are
@@ -236,6 +238,8 @@ export class SimulationService {
   /** The experiment the current run started from, if any. */
   readonly experimentId = signal<string | null>(null);
   readonly playing = signal<boolean>(false);
+  /** How fast it plays. A matter of viewing, so starting over keeps it. */
+  readonly playInterval = signal<number>(PLAY_INTERVAL_MS);
   private readonly pastSnapshots = signal<Snapshot[]>([]);
   private readonly pastFlows = signal<MonthFlows[]>([]);
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -456,10 +460,23 @@ export class SimulationService {
     if (this.playing() || this.month() >= MAX_MONTHS) return;
     this.playedFrom = { snapshot: this.currentSnapshot(), months: 0 };
     this.playing.set(true);
+    this.startTimer();
+  }
+
+  /** Changes the speed, without ending a run that is playing. */
+  setPlayInterval(ms: number): void {
+    if (ms === this.playInterval()) return;
+    this.playInterval.set(ms);
+    if (this.timer === null) return;
+    clearInterval(this.timer);
+    this.startTimer();
+  }
+
+  private startTimer(): void {
     this.timer = setInterval(() => {
       this.playedFrom!.months += this.advance(1).months;
       if (this.month() >= MAX_MONTHS) this.pause();
-    }, PLAY_INTERVAL_MS);
+    }, this.playInterval());
   }
 
   pause(): void {

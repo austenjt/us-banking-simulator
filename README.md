@@ -36,8 +36,9 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
 - Angular 22, with the simulation state held in signals
 - The dashboard is a hand-written [OpenUI](https://www.openui.com/) Lang layout
   ([`dashboard.ts`](angular-app/src/app/openui/dashboard.ts)); no model or backend is involved
-- Time passes a month at a time (one month, one year, or play): wages, taxes, loan payments,
-  interest, government spending, T-bill sales and new loans, with no randomness
+- Time passes a month at a time (one month, one year, or play, with a speed slider from half a month
+  to twenty months a second): wages, taxes, loan payments, interest, government spending, T-bill
+  sales and new loans, with no randomness
 - Charts of total, private and government debt against the money supply, and of wages and missed
   payments, plus a readout of what repaying everything with a year of interest would take
 - Experiments that set up a scenario and say what to watch, with sliders for new borrowing,

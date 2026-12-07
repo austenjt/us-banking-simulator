@@ -172,6 +172,23 @@ describe('OpenUI panels', () => {
     expect(sim.settings().deficit).toBe(1200);
   });
 
+  it('sets the playback speed from its slider', async () => {
+    const { fixture, sim, panel } = await render();
+    const slider = panel('app-timeline').querySelector<HTMLInputElement>('input[name="speed"]')!;
+    const reading = () => panel('app-timeline').querySelector('.speed output')!.textContent;
+
+    expect(slider.value).toBe('2');
+    expect(reading()).toBe('2.5 months a second');
+
+    slider.value = '1';
+    slider.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    expect(sim.playInterval()).toBe(1000);
+    expect(reading()).toBe('1 month a second');
+    expect(slider.getAttribute('aria-valuetext')).toBe('1 month a second');
+  });
+
   it('forecloses from the customer card and switches behaviour from the time panel', async () => {
     const { fixture, sim, panel, press } = await render();
 
@@ -195,7 +212,8 @@ describe('OpenUI panels', () => {
     await press(time, 'Hide charts');
 
     expect(time.querySelector('ui-line-chart')).toBeNull();
-    expect(time.querySelector('input[type="range"]')).toBeNull();
+    expect(time.querySelector('.story input[type="range"]')).toBeNull();
+    expect(time.querySelector('input[name="speed"]')).toBeTruthy();
     expect(time.querySelector('.gap')).toBeTruthy();
     expect(time.querySelectorAll('.totals ui-ledger-panel').length).toBe(4);
 

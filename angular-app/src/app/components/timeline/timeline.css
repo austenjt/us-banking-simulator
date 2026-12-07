@@ -26,6 +26,25 @@
   min-width: 96px;
 }
 
+.speed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+.speed input[type='range'] {
+  width: 110px;
+}
+
+/* Wide enough for the longest reading, so that the toolbar holds still while sliding. */
+.speed output {
+  min-width: 11em;
+  font-weight: 400;
+}
+
 .experiment {
   display: flex;
   align-items: center;

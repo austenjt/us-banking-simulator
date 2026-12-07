@@ -215,6 +215,41 @@ describe('SimulationService', () => {
       vi.useRealTimers();
     });
 
+    it('changes speed while playing, without ending the run', () => {
+      vi.useFakeTimers();
+      sim.play();
+      vi.advanceTimersByTime(PLAY_INTERVAL_MS);
+      const entries = sim.log().length;
+
+      sim.setPlayInterval(100);
+      vi.advanceTimersByTime(300);
+
+      expect(sim.month()).toBe(4);
+      expect(sim.playing()).toBe(true);
+      expect(sim.log().length).toBe(entries);
+
+      sim.pause();
+      vi.advanceTimersByTime(1000);
+      expect(sim.month()).toBe(4);
+      vi.useRealTimers();
+    });
+
+    it('keeps the chosen speed for the next run, and over a reset', () => {
+      vi.useFakeTimers();
+      sim.setPlayInterval(1000);
+      expect(sim.playing()).toBe(false);
+
+      sim.reset();
+      sim.play();
+      vi.advanceTimersByTime(999);
+      expect(sim.month()).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(sim.month()).toBe(1);
+
+      sim.pause();
+      vi.useRealTimers();
+    });
+
     it('stops playing on a reset', () => {
       vi.useFakeTimers();
       sim.play();

@@ -5,7 +5,7 @@
   at {{ bank() }}.
 </p>
 
-<ui-ledger-panel heading="Assets">
+<ui-ledger-panel heading="Assets" [total]="totalAssets()">
   <ui-data-row line="dealer.tBills"
     [label]="'T-bills (' + sim.primaryDealer().tBills + ')'"
     [value]="sim.primaryDealer().tBills * 1000"

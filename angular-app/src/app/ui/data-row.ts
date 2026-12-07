@@ -1,6 +1,7 @@
-import { Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { ValueFormat, formatValue } from './format';
 import { LineMarks } from './line-marks';
+import { passingChange } from './passing-change';
 
 /**
  * One line of a balance sheet. When its value changes, it briefly shows by how much. During a
@@ -154,19 +155,5 @@ export class DataRow {
 
   protected readonly text = computed(() => formatValue(this.value(), this.format()));
 
-  private readonly difference = linkedSignal<number, number>({
-    source: this.value,
-    computation: (value, previous) => (previous ? value - previous.source : 0),
-  });
-
-  private changeCount = 0;
-
-  /** A new id per change, so that the fade restarts even for equal amounts. */
-  protected readonly changes = computed(() => {
-    const amount = this.difference();
-    if (amount === 0) return [];
-    const sign = amount > 0 ? '+' : '−';
-    const text = sign + formatValue(Math.abs(amount), this.format());
-    return [{ id: ++this.changeCount, amount, text }];
-  });
+  protected readonly changes = passingChange(this.value, () => this.format());
 }

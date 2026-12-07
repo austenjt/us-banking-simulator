@@ -1,11 +1,11 @@
 <h3>Business</h3>
 <p class="role">Banks at {{ bank() }}. Pays both customers and sells to them.</p>
 
-<ui-ledger-panel heading="Assets">
+<ui-ledger-panel heading="Assets" [total]="sim.business().deposits">
   <ui-data-row line="business.deposits" label="Deposits" [value]="sim.business().deposits" />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Liabilities">
+<ui-ledger-panel heading="Liabilities" [total]="sim.business().loanLiabilities">
   <ui-data-row line="business.loans" label="Loans" [value]="sim.business().loanLiabilities" />
 </ui-ledger-panel>
 

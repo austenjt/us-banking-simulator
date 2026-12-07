@@ -78,13 +78,14 @@ The current version, in [`angular-app/`](angular-app/). Refactored in December 2
   three payments behind, business loans as 100% (150% once past due) and foreclosed homes as 100%. A bank then needs total capital of 8% of the
   weighted assets and a leverage ratio of 4%, and 2.5 points more total capital before it may pay
   income out. The "Capital weighted by risk" experiment shows how much further lending can go
-- A guided walkthrough, started from the header: thirteen steps from lending and repayment through
+- A guided walkthrough, started from the header: fourteen steps from lending and repayment through
   payments, T-bills, central bank and interbank lending and a default, to ten years passing. Each
   step shades and numbers the balance sheet lines it changed, outlines the ones worth noticing
   because they did not, and says why. The controls are locked meanwhile, and leaving puts your own
   run back. The story is in [`walkthrough-steps.ts`](angular-app/src/app/services/walkthrough-steps.ts)
 - A Reset button restores the opening balances
-- Shared balance sheet components that show how much each value changed
+- Shared balance sheet components that show how much each value changed. The sections on each
+  card start closed, showing their totals; click a heading to see its lines
 - Responsive layout, from desktop to mobile
 
 To run it (Node.js `^22.22.3`, `^24.15.0` or `>=26`):

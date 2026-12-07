@@ -4,18 +4,18 @@
   spends or repays a T-bill.
 </p>
 
-<ui-ledger-panel heading="Assets">
+<ui-ledger-panel heading="Assets" [total]="sim.treasury().tga">
   <ui-data-row line="treasury.tga" label="Treasury General Account" [value]="sim.treasury().tga" />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Liabilities">
+<ui-ledger-panel heading="Liabilities" [total]="sim.nationalDebt()">
   <ui-data-row line="treasury.issued"
     [label]="'T-bills issued (' + sim.treasury().tBillsOutstanding + ')'"
     [value]="sim.nationalDebt()"
   />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Budget, last 12 months">
+<ui-ledger-panel heading="Budget, last 12 months" [total]="deficit()" note="deficit">
   <ui-data-row label="Taxes collected" [value]="sim.lastYear().taxes" />
   <ui-data-row label="Received from the Fed" [value]="sim.lastYear().remitted" />
   <ui-data-row label="Spending" [value]="sim.lastYear().governmentSpending" />
@@ -24,7 +24,11 @@
   <ui-data-row label="Deficit" [value]="deficit()" [total]="true" />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Awaiting auction (not yet debt)">
+<ui-ledger-panel
+  heading="Awaiting auction (not yet debt)"
+  [total]="sim.treasury().tBillsInventory"
+  format="count"
+>
   <ui-data-row line="treasury.unsold" label="Unsold T-bills" format="count" [value]="sim.treasury().tBillsInventory" />
 </ui-ledger-panel>
 

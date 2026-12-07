@@ -1,7 +1,7 @@
 <h3>{{ name() }}</h3>
 <p class="role">Banks {{ depositors() }}. Lends by creating deposits, limited by its capital.</p>
 
-<ui-ledger-panel heading="Assets">
+<ui-ledger-panel heading="Assets" [total]="totalAssets()">
   <ui-data-row
     [line]="bankId() + '.reserves'"
     label="Reserves at Fed"
@@ -36,7 +36,7 @@
   />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Liabilities and equity">
+<ui-ledger-panel heading="Liabilities and equity" [total]="liabilitiesAndEquity()">
   <ui-data-row
     [line]="bankId() + '.deposits'"
     label="Deposits"
@@ -61,7 +61,7 @@
   />
 </ui-ledger-panel>
 
-<ui-ledger-panel heading="Income">
+<ui-ledger-panel heading="Income" [total]="bank().undistributedIncome" note="retained">
   <ui-data-row label="Earned, last 12 months" [value]="year().income" />
   <ui-data-row label="Spent, last 12 months" [value]="year().spent" />
   <ui-data-row label="Loan losses, last 12 months" [value]="year().loanLosses" />
@@ -82,7 +82,7 @@
 </div>
 
 @if (weighted()) {
-  <ui-ledger-panel heading="Risk-weighted assets">
+  <ui-ledger-panel heading="Risk-weighted assets" [total]="riskTotal()">
     @for (row of riskRows(); track row.label) {
       <ui-data-row [label]="row.label" [value]="row.value" />
     }
